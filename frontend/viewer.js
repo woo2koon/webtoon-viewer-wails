@@ -551,6 +551,84 @@ stylePatch.innerHTML = `
         opacity: 1;
     }
 
+    /* 6-1. Alt+휠 자유 확대/축소 레이아웃 및 배율 HUD 팝업 */
+    body:not(.compare-mode).view-mode-fit.zoom-free #viewer-container {
+        width: var(--container-width) !important;
+        max-width: none !important;
+        min-width: 0 !important;
+    }
+    body.compare-mode.view-mode-fit.zoom-free #viewer-container,
+    body.compare-mode.view-mode-fit.zoom-free #viewer-container-right {
+        align-items: flex-start !important;
+    }
+    body.compare-mode.view-mode-fit.zoom-free #viewer-container .webtoon-page,
+    body.compare-mode.view-mode-fit.zoom-free #viewer-container-right .webtoon-page {
+        width: var(--container-width) !important;
+        max-width: none !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+    }
+    body.view-mode-original.zoom-original-scaled #viewer-container,
+    body.view-mode-original.zoom-original-scaled #viewer-container-right {
+        align-items: flex-start !important;
+    }
+    body.view-mode-original.zoom-original-scaled #viewer-container .webtoon-page,
+    body.view-mode-original.zoom-original-scaled #viewer-container-right .webtoon-page {
+        margin-left: auto !important;
+        margin-right: auto !important;
+    }
+
+    #zoom-hud-popup {
+        position: fixed;
+        top: auto;
+        bottom: 36px;
+        left: 50%;
+        transform: translateX(-50%) translateY(10px) scale(0.96);
+        background: rgba(24, 26, 32, 0.52);
+        color: #ffffff;
+        padding: 10px 20px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        backdrop-filter: blur(16px) saturate(180%);
+        -webkit-backdrop-filter: blur(16px) saturate(180%);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+        z-index: 10001;
+        opacity: 0;
+        pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        transition: opacity 0.16s ease, transform 0.16s ease;
+        user-select: none;
+    }
+    body.minimap-pinned #zoom-hud-popup {
+        left: calc(50% - 50px);
+    }
+    #zoom-hud-popup.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0) scale(1);
+    }
+    #zoom-hud-popup .zoom-hud-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    #zoom-hud-popup .zoom-hud-value {
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.1;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+    #zoom-hud-popup .zoom-hud-sub {
+        font-size: 11px;
+        color: rgba(255, 255, 255, 0.82);
+        font-weight: 500;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
     /* 7. 아이콘 공통 스타일 */
     .icon, .icon * {
         width: 18px;
@@ -768,6 +846,7 @@ function loadSingleImage(item, callback) {
                     if (img.naturalWidth > 0) {
                         img.dataset.ratio = img.naturalHeight / img.naturalWidth;
                     }
+                    applyOriginalZoomToImage(img);
                     wrapper.classList.remove('skeleton');
                     wrapper.classList.add('loaded');
                     wrapper.dataset.loadState = 'loaded';
@@ -1120,11 +1199,15 @@ async function loadSettings() {
 
     // 3. 보기 모드
     const viewMode = app.viewMode || 'fit';
+    body.classList.remove('zoom-free', 'zoom-original-scaled');
+    currentOriginalZoomPercent = 100;
     if (viewMode === 'original') {
         body.classList.add('view-mode-original');
+        body.classList.remove('view-mode-fit');
         document.getElementById('btn-original').classList.add('active');
         document.getElementById('btn-fit').classList.remove('active');
     } else {
+        body.classList.add('view-mode-fit');
         body.classList.remove('view-mode-original');
         document.getElementById('btn-fit').classList.add('active');
         document.getElementById('btn-original').classList.remove('active');
@@ -1132,7 +1215,9 @@ async function loadSettings() {
 
     // 4. 가로 크기
     const savedWidthScale = app.widthScale || '100';
-    document.documentElement.style.setProperty('--container-width', `${690 * (savedWidthScale/100)}px`);
+    savedFitWidthScale = parseInt(savedWidthScale, 10) || 100;
+    currentFitZoomPercent = savedFitWidthScale;
+    document.documentElement.style.setProperty('--container-width', `${690 * (savedFitWidthScale/100)}px`);
     const widthSlider = document.getElementById('width-slider');
     if (widthSlider) widthSlider.value = savedWidthScale;
     const widthValue = document.getElementById('width-value');
@@ -1428,14 +1513,19 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
             thumbItem.appendChild(thumbImg);
             navSidebar.appendChild(thumbItem);
 
-            // 썸네일 클릭 시 해당 이미지로 스크롤 이동
+            // 썸네일 클릭 시 해당 이미지로 스크롤 이동 (Ctrl+클릭 시 이미지 정중앙으로 이동)
             thumbItem.onclick = (e) => {
                 document.querySelectorAll('.nav-thumb-item').forEach(el => el.classList.remove('active'));
                 thumbItem.classList.add('active');
 
-                const rect = thumbItem.getBoundingClientRect();
-                const clickY = e.clientY - rect.top;
-                const clickRatio = Math.max(0, Math.min(1, clickY / rect.height));
+                let clickRatio = 0.5;
+                if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                } else {
+                    const rect = thumbItem.getBoundingClientRect();
+                    const clickY = e.clientY - rect.top;
+                    clickRatio = rect.height > 0 ? Math.max(0, Math.min(1, clickY / rect.height)) : 0.5;
+                }
 
                 // 메인 뷰어 상의 해당 이미지 절대 위치 및 높이 계산
                 let targetScrollY;
@@ -1476,6 +1566,7 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
                             img.dataset.ratio = img.naturalHeight / img.naturalWidth;
                             img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
                         }
+                        applyOriginalZoomToImage(img);
                         wrapper.classList.remove('skeleton');
                         wrapper.classList.add('loaded');
                         
@@ -1700,9 +1791,14 @@ async function processImagesInBatches(imageBlobs, side = 'left') {
                 document.querySelectorAll('.nav-thumb-item').forEach(el => el.classList.remove('active'));
                 thumbItem.classList.add('active');
 
-                const rect = thumbItem.getBoundingClientRect();
-                const clickY = e.clientY - rect.top;
-                const clickRatio = Math.max(0, Math.min(1, clickY / rect.height));
+                let clickRatio = 0.5;
+                if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                } else {
+                    const rect = thumbItem.getBoundingClientRect();
+                    const clickY = e.clientY - rect.top;
+                    clickRatio = rect.height > 0 ? Math.max(0, Math.min(1, clickY / rect.height)) : 0.5;
+                }
 
                 // 메인 뷰어 상의 해당 이미지 절대 위치 및 높이 계산
                 let targetScrollY;
@@ -1740,6 +1836,7 @@ async function processImagesInBatches(imageBlobs, side = 'left') {
                     img.dataset.ratio = img.naturalHeight / img.naturalWidth;
                     img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
                 }
+                applyOriginalZoomToImage(img);
                 wrapper.classList.remove('skeleton');
                 wrapper.classList.add('loaded');
                 
@@ -2003,8 +2100,16 @@ document.getElementById('toggle-spacing').onchange = (e) => {
 };
 document.getElementById('btn-fit').onclick = () => {
     const savedAnchor = getGlobalScrollAnchor();
-    body.classList.remove('view-mode-original');
+    body.classList.remove('view-mode-original', 'zoom-free', 'zoom-original-scaled');
     body.classList.add('view-mode-fit');
+    currentOriginalZoomPercent = 100;
+    document.querySelectorAll('.viewer-image').forEach(img => img.style.removeProperty('width'));
+    currentFitZoomPercent = savedFitWidthScale;
+    document.documentElement.style.setProperty('--container-width', `${690 * (savedFitWidthScale / 100)}px`);
+    const widthSlider = document.getElementById('width-slider');
+    if (widthSlider) widthSlider.value = String(savedFitWidthScale);
+    const widthValue = document.getElementById('width-value');
+    if (widthValue) widthValue.textContent = `${savedFitWidthScale}%`;
     document.getElementById('btn-fit').classList.add('active');
     document.getElementById('btn-original').classList.remove('active');
     window.pywebview.api.save_settings({ app: { viewMode: 'fit' } });
@@ -2015,7 +2120,9 @@ document.getElementById('btn-fit').onclick = () => {
 document.getElementById('btn-original').onclick = () => {
     const savedAnchor = getGlobalScrollAnchor();
     body.classList.add('view-mode-original');
-    body.classList.remove('view-mode-fit');
+    body.classList.remove('view-mode-fit', 'zoom-free', 'zoom-original-scaled');
+    currentOriginalZoomPercent = 100;
+    document.querySelectorAll('.viewer-image').forEach(img => img.style.removeProperty('width'));
     document.getElementById('btn-original').classList.add('active');
     document.getElementById('btn-fit').classList.remove('active');
     window.pywebview.api.save_settings({ app: { viewMode: 'original' } });
@@ -2188,11 +2295,157 @@ function restoreGlobalScrollAnchor(saved) {
     }
 }
 
+// ============================================================
+//  Alt+휠 자유 확대/축소 & 배율 HUD 팝업
+// ============================================================
+const ZOOM_MIN = 20;
+const ZOOM_MAX = 400;
+const ZOOM_STEP = 10;
+let savedFitWidthScale = 100;
+let currentFitZoomPercent = 100;
+let currentOriginalZoomPercent = 100;
+let zoomHudTimer = null;
+
+function showZoomHud(percent, modeLabel) {
+    let hud = document.getElementById('zoom-hud-popup');
+    if (!hud) {
+        hud = document.createElement('div');
+        hud.id = 'zoom-hud-popup';
+        hud.innerHTML = `
+            <div class="zoom-hud-row">
+                <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                <span class="zoom-hud-value">100%</span>
+            </div>
+            <div class="zoom-hud-sub"></div>
+        `;
+        document.body.appendChild(hud);
+    }
+
+    const valEl = hud.querySelector('.zoom-hud-value');
+    const subEl = hud.querySelector('.zoom-hud-sub');
+    if (valEl) valEl.textContent = `${percent}%`;
+    if (subEl) subEl.textContent = `${modeLabel} · Alt+0 초기화`;
+
+    hud.classList.add('show');
+
+    if (zoomHudTimer) clearTimeout(zoomHudTimer);
+    zoomHudTimer = setTimeout(() => {
+        hud.classList.remove('show');
+    }, 1100);
+}
+
+function applyOriginalZoomToImage(img) {
+    if (!img) return;
+    if (body.classList.contains('view-mode-original') && currentOriginalZoomPercent !== 100 && img.naturalWidth > 0) {
+        const targetWidth = Math.max(1, Math.round(img.naturalWidth * (currentOriginalZoomPercent / 100)));
+        img.style.setProperty('width', `${targetWidth}px`, 'important');
+    } else {
+        img.style.removeProperty('width');
+    }
+}
+
+function captureHorizontalScrollRatios() {
+    if (isCompareMode) {
+        const leftMax = container ? Math.max(0, container.scrollWidth - container.clientWidth) : 0;
+        const rightMax = containerRight ? Math.max(0, containerRight.scrollWidth - containerRight.clientWidth) : 0;
+        return {
+            mode: 'compare',
+            leftRatio: leftMax > 0 ? container.scrollLeft / leftMax : 0.5,
+            rightRatio: rightMax > 0 ? containerRight.scrollLeft / rightMax : 0.5
+        };
+    }
+    const maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+    const curX = window.pageXOffset || document.documentElement.scrollLeft || 0;
+    return {
+        mode: 'single',
+        ratio: maxX > 0 ? curX / maxX : 0.5
+    };
+}
+
+function restoreHorizontalScrollRatios(state) {
+    if (!state) return;
+    if (state.mode === 'compare') {
+        if (container) {
+            const leftMax = Math.max(0, container.scrollWidth - container.clientWidth);
+            container.scrollLeft = leftMax * state.leftRatio;
+        }
+        if (containerRight) {
+            const rightMax = Math.max(0, containerRight.scrollWidth - containerRight.clientWidth);
+            containerRight.scrollLeft = rightMax * state.rightRatio;
+        }
+    } else {
+        const maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+        const curY = window.pageYOffset || document.documentElement.scrollTop || 0;
+        window.scrollTo(maxX * state.ratio, curY);
+    }
+}
+
+function applyWheelZoom(nextPercent, showHud = true) {
+    const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(nextPercent)));
+    const savedAnchor = getGlobalScrollAnchor();
+    const savedHScroll = captureHorizontalScrollRatios();
+    const isOriginal = body.classList.contains('view-mode-original');
+
+    if (isOriginal) {
+        currentOriginalZoomPercent = clamped;
+        body.classList.toggle('zoom-original-scaled', clamped !== 100);
+        document.querySelectorAll('.viewer-image').forEach(applyOriginalZoomToImage);
+    } else {
+        currentFitZoomPercent = clamped;
+        body.classList.add('zoom-free');
+        document.documentElement.style.setProperty('--container-width', `${Math.round(690 * (clamped / 100))}px`);
+
+        const widthVal = document.getElementById('width-value');
+        if (widthVal) widthVal.textContent = `${clamped}%`;
+        const widthSlider = document.getElementById('width-slider');
+        if (widthSlider) widthSlider.value = String(Math.max(60, Math.min(140, clamped)));
+    }
+
+    body.offsetHeight;
+    restoreGlobalScrollAnchor(savedAnchor);
+    restoreHorizontalScrollRatios(savedHScroll);
+    updateMinimapViewportIndicator();
+
+    if (showHud) {
+        showZoomHud(clamped, isOriginal ? '원본 크기' : '화면 크기');
+    }
+}
+
+function resetZoomToDefault() {
+    if (!body.classList.contains('has-images')) return;
+    const savedAnchor = getGlobalScrollAnchor();
+    const savedHScroll = captureHorizontalScrollRatios();
+    const isOriginal = body.classList.contains('view-mode-original');
+
+    if (isOriginal) {
+        currentOriginalZoomPercent = 100;
+        body.classList.remove('zoom-original-scaled');
+        document.querySelectorAll('.viewer-image').forEach(img => img.style.removeProperty('width'));
+    } else {
+        body.classList.remove('zoom-free');
+        currentFitZoomPercent = 100;
+        document.documentElement.style.setProperty('--container-width', '690px');
+        const widthVal = document.getElementById('width-value');
+        if (widthVal) widthVal.textContent = '100%';
+        const widthSlider = document.getElementById('width-slider');
+        if (widthSlider) widthSlider.value = '100';
+    }
+
+    body.offsetHeight;
+    restoreGlobalScrollAnchor(savedAnchor);
+    restoreHorizontalScrollRatios(savedHScroll);
+    updateMinimapViewportIndicator();
+    showZoomHud(100, isOriginal ? '원본 크기' : '화면 크기');
+}
+
 // [1. 슬라이더 조절 시]
 document.getElementById('width-slider').oninput = (e) => {
     const savedAnchor = getGlobalScrollAnchor();
     
     const val = e.target.value;
+    body.classList.remove('zoom-free');
+    savedFitWidthScale = parseInt(val, 10) || 100;
+    currentFitZoomPercent = savedFitWidthScale;
     document.documentElement.style.setProperty('--container-width', `${690 * (val/100)}px`);
     document.getElementById('width-value').textContent = `${val}%`;
     window.pywebview.api.save_settings({ app: { widthScale: val } });
@@ -2421,6 +2674,13 @@ window.onkeydown = (e) => {
             e.stopPropagation();
         }
     }
+
+    // [추가] Alt+0 키를 누르면 배율 100% 초기화
+    if (e.altKey && (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') && !(typeof isSelecting !== 'undefined' && isSelecting) && !(typeof isPolyActive !== 'undefined' && isPolyActive)) {
+        resetZoomToDefault();
+        e.preventDefault();
+        e.stopPropagation();
+    }
 };
 
 // dropOverlay 전역 변수를 재사용합니다. (중복 선언 제거됨)
@@ -2632,6 +2892,23 @@ function updateScroll() {
 }
 
 window.addEventListener('wheel', (e) => {
+    // Alt + 스크롤 휠: 자유 확대/축소 (20% ~ 400%)
+    if (e.altKey) {
+        e.preventDefault();
+        if ((typeof isSelecting !== 'undefined' && isSelecting) || (typeof isPolyActive !== 'undefined' && isPolyActive)) {
+            return;
+        }
+        if (!body.classList.contains('has-images') || e.deltaY === 0) {
+            return;
+        }
+        const delta = e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
+        const basePercent = body.classList.contains('view-mode-original')
+            ? currentOriginalZoomPercent
+            : currentFitZoomPercent;
+        applyWheelZoom(basePercent + delta, true);
+        return;
+    }
+
     // 마우스가 미니맵(사이드바) 영역 내에 물리적으로 위치할 때 수동 스크롤 처리
     const sidebar = document.getElementById('nav-sidebar');
     if (sidebar) {
