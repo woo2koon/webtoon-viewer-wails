@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Webtoon Viewer Pro",
+  "outputfilename": "WebtoonViewerPro",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "author": {
+    "name": "PAK JINWOO"
+  },
+  "info": {
+    "companyName": "PAK JINWOO",
+    "productName": "Webtoon Viewer Pro",
+    "productVersion": "3.3.1",
+    "copyright": "Copyright © 2026 PAK JINWOO. All rights reserved.",
+    "comments": "Smart Webtoon & Image Viewer"
+  }
+}

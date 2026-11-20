@@ -1,0 +1,220 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"strings"
+
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+// App exposes all ViewerAPI methods bound to the Wails frontend.
+type App struct {
+	ctx     context.Context
+	updater *updateState
+}
+
+// NewApp constructs a new App instance.
+func NewApp() *App {
+	return &App{
+		updater: &updateState{},
+	}
+}
+
+// Startup initializes runtime context, restores window position, and registers file drop handling.
+func (a *App) Startup(ctx context.Context) {
+	a.ctx = ctx
+
+	settings := LoadAllSettings()
+	if winCfg, ok := settings["window"].(map[string]any); ok {
+		x, hasX := toIntPtr(winCfg["x"])
+		y, hasY := toIntPtr(winCfg["y"])
+		if hasX && hasY && x > -1000 && y > -1000 {
+			wailsruntime.WindowSetPosition(ctx, x, y)
+		}
+	}
+
+	wailsruntime.OnFileDrop(ctx, func(x, y int, paths []string) {
+		res := CollectDroppedPaths(paths)
+		w, _ := wailsruntime.WindowGetSize(ctx)
+		wailsruntime.EventsEmit(ctx, "wails:files-dropped", map[string]any{
+			"result":      res,
+			"x":           x,
+			"y":           y,
+			"windowWidth": w,
+		})
+	})
+}
+
+// Context returns the stored Wails runtime context.
+func (a *App) Context() context.Context {
+	return a.ctx
+}
+
+// MediaHandler returns the HTTP handler for serving local and ZIP-embedded media.
+func (a *App) MediaHandler() http.Handler {
+	return MediaHandler()
+}
+
+// SaveCurrentWindowState saves the current window size and position to settings.json.
+func (a *App) SaveCurrentWindowState() {
+	if a.ctx == nil {
+		return
+	}
+	w, h := wailsruntime.WindowGetSize(a.ctx)
+	x, y := wailsruntime.WindowGetPosition(a.ctx)
+	SyncWindowSettings(w, h, x, y)
+}
+
+// SyncWindowState is callable from JS to persist window bounds after resize/move.
+func (a *App) SyncWindowState() bool {
+	a.SaveCurrentWindowState()
+	return true
+}
+
+func (a *App) CheckForUpdates() map[string]any {
+	return CheckForUpdates()
+}
+
+func (a *App) StartUpdateDownload(downloadURL string) bool {
+	return a.updater.startDownload(a.ctx, downloadURL)
+}
+
+func (a *App) DownloadAndInstallUpdate(downloadURL string) bool {
+	return a.StartUpdateDownload(downloadURL)
+}
+
+func (a *App) CancelUpdate() bool {
+	return a.updater.cancel()
+}
+
+func (a *App) ApplyUpdateAndRelaunch() bool {
+	return a.updater.applyAndRelaunch(a.ctx)
+}
+
+func (a *App) GetSettings() map[string]any {
+	return LoadAllSettings()
+}
+
+func (a *App) SaveSettings(settings map[string]any) bool {
+	if settings == nil {
+		return false
+	}
+	current := LoadAllSettings()
+	DeepMerge(current, settings)
+	if err := SaveAllSettings(current); err != nil {
+		fmt.Printf("설정 저장 실패: %v\n", err)
+		return false
+	}
+	return true
+}
+
+func (a *App) OpenFolderDialog() *OpenResult {
+	if a.ctx == nil {
+		return nil
+	}
+	folderPath, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title: "웹툰 폴더 선택",
+	})
+	if err != nil || folderPath == "" {
+		return nil
+	}
+	res, err := CollectFolderImages(folderPath)
+	if err != nil {
+		fmt.Printf("폴더 열기 오류: %v\n", err)
+		return nil
+	}
+	return res
+}
+
+func (a *App) OpenFileDialog() *OpenResult {
+	if a.ctx == nil {
+		return nil
+	}
+	files, err := wailsruntime.OpenMultipleFilesDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title: "이미지 / PSD / ZIP 파일 선택",
+		Filters: []wailsruntime.FileFilter{
+			{
+				DisplayName: "Image and Archive Files (*.jpg;*.jpeg;*.png;*.webp;*.psd;*.gif;*.bmp;*.zip;*.cbz)",
+				Pattern:     "*.jpg;*.jpeg;*.png;*.webp;*.psd;*.gif;*.bmp;*.zip;*.cbz",
+			},
+			{
+				DisplayName: "All Files (*.*)",
+				Pattern:     "*.*",
+			},
+		},
+	})
+	if err != nil || len(files) == 0 {
+		return nil
+	}
+	return ProcessSelectedFiles(files)
+}
+
+func (a *App) SelectCaptureDir() string {
+	if a.ctx == nil {
+		return ""
+	}
+	folderPath, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title: "캡처 저장 폴더 선택",
+	})
+	if err != nil || folderPath == "" {
+		return ""
+	}
+	return strings.ReplaceAll(NormalizeFSPath(folderPath), `\`, `/`)
+}
+
+// ProcessDroppedPaths is preserved for pywebview API compatibility; native drops arrive via wails:files-dropped.
+func (a *App) ProcessDroppedPaths() *OpenResult {
+	return nil
+}
+
+func (a *App) OpenFileLocation(path string) bool {
+	return OpenFileLocation(path)
+}
+
+func (a *App) GetImageData(filePath string) string {
+	if !MediaExists(filePath) {
+		return ""
+	}
+	return EncodeMediaURL(filePath)
+}
+
+func (a *App) ConvertPsdData(dataStr string) string {
+	if dataStr == "" {
+		return ""
+	}
+	encoded := dataStr
+	if idx := strings.IndexByte(dataStr, ','); idx >= 0 {
+		encoded = dataStr[idx+1:]
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		fmt.Printf("PSD Base64 디코딩 실패: %v\n", err)
+		return ""
+	}
+	out, err := DecodePSDToDataURL(raw)
+	if err != nil {
+		fmt.Printf("PSD 데이터 변환 실패: %v\n", err)
+		return ""
+	}
+	return out
+}
+
+func (a *App) SaveImage(dataURL, filename string) bool {
+	if err := SaveCaptureImage(dataURL, filename); err != nil {
+		fmt.Printf("저장 실패: %v\n", err)
+		return false
+	}
+	return true
+}
+
+func (a *App) OpenNewWindow() bool {
+	return OpenNewWindow()
+}
+
+func (a *App) DebugLog(msg string) bool {
+	fmt.Printf("[JS DEBUG] %s\n", msg)
+	return true
+}

@@ -1,0 +1,173 @@
+package api
+
+import (
+	"archive/zip"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"testing"
+)
+
+func TestNaturalLess(t *testing.T) {
+	items := []string{"10화_02.png", "2화_10.png", "2화_2.png", "001.jpg", "a10.png", "a2.png"}
+	sort.Slice(items, func(i, j int) bool {
+		return NaturalLess(items[i], items[j])
+	})
+
+	want := []string{"001.jpg", "2화_2.png", "2화_10.png", "10화_02.png", "a2.png", "a10.png"}
+	for i := range want {
+		if items[i] != want[i] {
+			t.Fatalf("index %d: got %q, want %q (all=%v)", i, items[i], want[i], items)
+		}
+	}
+}
+
+func TestNormalizeFSPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		if got := NormalizeFSPath("file:///C:/webtoon/ep%201/01.png"); got != `C:\webtoon\ep 1\01.png` {
+			t.Fatalf("file URL got %q", got)
+		}
+		if got := NormalizeFSPath("/C:/webtoon/01.png"); got != `C:\webtoon\01.png` {
+			t.Fatalf("leading slash got %q", got)
+		}
+		if got := NormalizeFSPath("//NasServer/Share/webtoon/01.png"); got != `\\NasServer\Share\webtoon\01.png` {
+			t.Fatalf("UNC slash got %q", got)
+		}
+		if got := NormalizeFSPath(`\\NasServer\Share\webtoon\01.png`); got != `\\NasServer\Share\webtoon\01.png` {
+			t.Fatalf("UNC backslash got %q", got)
+		}
+	} else {
+		if got := NormalizeFSPath("file:///tmp/ep%201/01.png"); got != "/tmp/ep 1/01.png" {
+			t.Fatalf("posix file URL got %q", got)
+		}
+	}
+}
+
+func TestSettingsLifecycleAndSync(t *testing.T) {
+	tmp := t.TempDir()
+	prev := settingsDirOverride
+	settingsDirOverride = tmp
+	defer func() { settingsDirOverride = prev }()
+
+	s := LoadAllSettings()
+	appCfg, ok := s["app"].(map[string]any)
+	if !ok || appCfg["viewMode"] != "fit" {
+		t.Fatalf("unexpected default settings: %#v", s)
+	}
+
+	if err := SaveAllSettings(map[string]any{
+		"window": map[string]any{"width": 800, "height": 900, "x": 100, "y": 50},
+		"app":    map[string]any{"darkMode": true},
+		"resume": map[string]any{"ep1": 420},
+	}); err != nil {
+		t.Fatalf("SaveAllSettings failed: %v", err)
+	}
+
+	// Minimized coordinates (-32000) and tiny dimensions must be ignored
+	SyncWindowSettings(800, 900, -32000, -32000)
+	SyncWindowSettings(100, 100, 10, 10)
+
+	reloaded := LoadAllSettings()
+	winCfg := reloaded["window"].(map[string]any)
+	if toInt(winCfg["width"], 0) != 800 || toInt(winCfg["x"], 0) != 100 {
+		t.Fatalf("window settings overwritten unexpectedly: %#v", winCfg)
+	}
+
+	merged := DeepMerge(reloaded, map[string]any{
+		"app": map[string]any{"stepAmount": 250},
+	})
+	appMerged := merged["app"].(map[string]any)
+	if appMerged["darkMode"] != true || toInt(appMerged["stepAmount"], 0) != 250 {
+		t.Fatalf("DeepMerge failed: %#v", appMerged)
+	}
+
+	// Corrupt JSON must recover to defaults
+	if err := os.WriteFile(filepath.Join(tmp, "settings.json"), []byte("{bad-json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	recovered := LoadAllSettings()
+	if recovered["app"].(map[string]any)["viewMode"] != "fit" {
+		t.Fatalf("corrupt JSON did not recover: %#v", recovered)
+	}
+}
+
+func TestZipOpenAndMediaHandler(t *testing.T) {
+	tmp := t.TempDir()
+	zipPath := filepath.Join(tmp, "episode_1.cbz")
+
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+
+	writeEntry := func(name string, data []byte) {
+		w, createErr := zw.Create(name)
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+		if _, writeErr := w.Write(data); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+
+	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	writeEntry("__MACOSX/._01.png", []byte("junk"))
+	writeEntry("10.png", pngBytes)
+	writeEntry("2.png", pngBytes)
+	writeEntry("notes.txt", []byte("ignore"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zf.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := OpenZipArchive(zipPath)
+	if err != nil {
+		t.Fatalf("OpenZipArchive failed: %v", err)
+	}
+	if !res.IsZip || len(res.Files) != 2 || res.Files[0] != "2.png" || res.Files[1] != "10.png" {
+		t.Fatalf("unexpected ZIP open result: %#v", res)
+	}
+
+	// CollectDroppedPaths on ZIP
+	dropRes := CollectDroppedPaths([]string{zipPath})
+	if dropRes == nil || !dropRes.IsZip || len(dropRes.Files) != 2 {
+		t.Fatalf("CollectDroppedPaths failed: %#v", dropRes)
+	}
+
+	// MediaHandler serving zip::internal entry
+	handler := MediaHandler()
+	mediaURL := EncodeMediaURL(res.ZipPath + "::2.png")
+	req := httptest.NewRequest(http.MethodGet, mediaURL, nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("MediaHandler status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("Content-Type = %q, want image/png", ct)
+	}
+	if rec.Body.Len() != len(pngBytes) {
+		t.Fatalf("body len = %d, want %d", rec.Body.Len(), len(pngBytes))
+	}
+
+	// Missing entry -> 404
+	missReq := httptest.NewRequest(http.MethodGet, EncodeMediaURL(res.ZipPath+"::missing.png"), nil)
+	missRec := httptest.NewRecorder()
+	handler.ServeHTTP(missRec, missReq)
+	if missRec.Code != http.StatusNotFound {
+		t.Fatalf("missing MediaHandler status = %d, want 404", missRec.Code)
+	}
+}
+
+func TestDecodePSDCorruptNoPanic(t *testing.T) {
+	if _, err := DecodePSDToPNG([]byte("not-a-psd-file"), "corrupt-key"); err == nil {
+		t.Fatal("expected error for corrupt PSD input")
+	}
+}
