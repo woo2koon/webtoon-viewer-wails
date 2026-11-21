@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strings"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -29,6 +30,13 @@ func (a *App) Startup(ctx context.Context) {
 
 	settings := LoadAllSettings()
 	if winCfg, ok := settings["window"].(map[string]any); ok {
+		if runtime.GOOS == "darwin" {
+			w, hasW := toIntPtr(winCfg["width"])
+			h, hasH := toIntPtr(winCfg["height"])
+			if hasW && hasH && w >= 200 && h >= 200 {
+				wailsruntime.WindowSetSize(ctx, w, h)
+			}
+		}
 		x, hasX := toIntPtr(winCfg["x"])
 		y, hasY := toIntPtr(winCfg["y"])
 		if hasX && hasY && x > -1000 && y > -1000 {
