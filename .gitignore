@@ -12,6 +12,8 @@ frontend/wailsjs/
 
 # OS / IDE
 .DS_Store
+._*
+build/darwin/Info.dev.plist
 Thumbs.db
 .vscode/
 .idea/
