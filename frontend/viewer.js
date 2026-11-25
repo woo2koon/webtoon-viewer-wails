@@ -629,6 +629,31 @@ stylePatch.innerHTML = `
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     }
 
+    body.hand-panning,
+    body.hand-panning * {
+        cursor: grabbing !important;
+        user-select: none !important;
+    }
+
+    /* 다각형 캡처: 선 위 호버 시 조절점 추가(+) 커서 및 미리보기 점 */
+    body.poly-edge-hover,
+    body.poly-edge-hover * {
+        cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='%23007aff' stroke='%23ffffff' stroke-width='2'/%3E%3Cpath d='M12 8v8M8 12h8' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, copy !important;
+    }
+    #poly-edge-preview {
+        position: fixed;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: rgba(0, 122, 255, 0.9);
+        border: 2px solid #ffffff;
+        box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        z-index: 9998;
+        display: none;
+    }
+
     /* 7. 아이콘 공통 스타일 */
     .icon, .icon * {
         width: 18px;
@@ -2438,6 +2463,97 @@ function resetZoomToDefault() {
     showZoomHud(100, isOriginal ? '원본 크기' : '화면 크기');
 }
 
+// ============================================================
+//  마우스 휠 클릭(중간 버튼) 드래그 핸드툴 이동
+// ============================================================
+let isHandPanning = false;
+let handPanTargetPane = null;
+let handPanStartX = 0;
+let handPanStartY = 0;
+let handPanStartScrollX = 0;
+let handPanStartScrollY = 0;
+let altWheelZoomed = false;
+
+window.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt' && altWheelZoomed) {
+        e.preventDefault();
+        e.stopPropagation();
+        altWheelZoomed = false;
+    }
+}, true);
+
+function stopHandPanning() {
+    if (!isHandPanning) return;
+    isHandPanning = false;
+    handPanTargetPane = null;
+    body.classList.remove('hand-panning');
+}
+
+window.addEventListener('mousedown', (e) => {
+    if (e.button !== 1) return;
+    if (!body.classList.contains('has-images')) return;
+    if ((typeof isSelecting !== 'undefined' && isSelecting) || (typeof isPolyActive !== 'undefined' && isPolyActive)) {
+        return;
+    }
+    if (e.target && e.target.closest && e.target.closest('#settings-panel, #nav-sidebar, #context-menu, #info-modal, #update-modal-backdrop, #resume-modal')) {
+        return;
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+    scrollVelocityX = 0;
+    scrollVelocityY = 0;
+
+    isHandPanning = true;
+    handPanStartX = e.clientX;
+    handPanStartY = e.clientY;
+
+    if (isCompareMode) {
+        const rightEl = containerRight && (containerRight === e.target || containerRight.contains(e.target));
+        handPanTargetPane = rightEl ? containerRight : container;
+        handPanStartScrollX = handPanTargetPane ? handPanTargetPane.scrollLeft : 0;
+        handPanStartScrollY = handPanTargetPane ? handPanTargetPane.scrollTop : 0;
+    } else {
+        handPanTargetPane = null;
+        handPanStartScrollX = window.pageXOffset || document.documentElement.scrollLeft || 0;
+        handPanStartScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    }
+
+    body.classList.add('hand-panning');
+}, true);
+
+window.addEventListener('mousemove', (e) => {
+    if (!isHandPanning) return;
+    if ((e.buttons & 4) === 0) {
+        stopHandPanning();
+        return;
+    }
+
+    const dx = e.clientX - handPanStartX;
+    const dy = e.clientY - handPanStartY;
+
+    if (isCompareMode && handPanTargetPane) {
+        handPanTargetPane.scrollLeft = handPanStartScrollX - dx;
+        handPanTargetPane.scrollTop = handPanStartScrollY - dy;
+    } else {
+        window.scrollTo(handPanStartScrollX - dx, handPanStartScrollY - dy);
+    }
+});
+
+window.addEventListener('mouseup', (e) => {
+    if (e.button === 1 || isHandPanning) {
+        stopHandPanning();
+    }
+});
+
+window.addEventListener('auxclick', (e) => {
+    if (e.button === 1 && body.classList.contains('has-images')) {
+        e.preventDefault();
+    }
+});
+
+window.addEventListener('blur', stopHandPanning);
+
 // [1. 슬라이더 조절 시]
 document.getElementById('width-slider').oninput = (e) => {
     const savedAnchor = getGlobalScrollAnchor();
@@ -2895,6 +3011,7 @@ window.addEventListener('wheel', (e) => {
     // Alt + 스크롤 휠: 자유 확대/축소 (20% ~ 400%)
     if (e.altKey) {
         e.preventDefault();
+        altWheelZoomed = true;
         if ((typeof isSelecting !== 'undefined' && isSelecting) || (typeof isPolyActive !== 'undefined' && isPolyActive)) {
             return;
         }
@@ -3130,10 +3247,111 @@ if (!selectionBox.id) {
 
 const polySvg = document.getElementById('poly-capture-svg');
 const polyPolygon = document.getElementById('poly-capture-polygon');
-const polyHandles = [0, 1, 2, 3].map(i => document.getElementById(`poly-handle-${i}`));
+const polyHandles = [0, 1, 2, 3].map(i => document.getElementById(`poly-handle-${i}`)).filter(Boolean);
 const polyToolbar = document.getElementById('poly-capture-toolbar');
 const btnPolyConfirm = document.getElementById('btn-poly-confirm');
 const btnPolyCancel = document.getElementById('btn-poly-cancel');
+
+let polyEdgePreview = document.getElementById('poly-edge-preview');
+if (!polyEdgePreview) {
+    polyEdgePreview = document.createElement('div');
+    polyEdgePreview.id = 'poly-edge-preview';
+    document.body.appendChild(polyEdgePreview);
+}
+
+function bindPolyHandleEvents(handle, idx) {
+    if (!handle || handle.dataset.polyBound === '1') return;
+    handle.dataset.polyBound = '1';
+    handle.dataset.index = String(idx);
+    handle.title = `꼭짓점 ${idx + 1} (더블클릭: 삭제)`;
+
+    handle.addEventListener('mousedown', (e) => {
+        if (!isPolyActive || polyStep !== 'adjust' || e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const curIdx = parseInt(handle.dataset.index, 10);
+        activePolyHandle = curIdx;
+        clearPolyEdgeHover();
+        handle.classList.add('dragging');
+        const bounds = getImageBounds(activeDragContainer);
+        const clampedX = Math.max(bounds.left, Math.min(bounds.right, e.clientX));
+        const clampedY = Math.max(bounds.top, Math.min(bounds.bottom, e.clientY));
+        currentDragX = clampedX;
+        currentDragY = clampedY;
+        updateLoupe(clampedX, clampedY, activeDragContainer);
+        startAutoScrollLoop();
+    });
+
+    handle.addEventListener('dblclick', (e) => {
+        if (!isPolyActive || polyStep !== 'adjust') return;
+        if (polyDocPoints.length <= 3) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const curIdx = parseInt(handle.dataset.index, 10);
+        if (curIdx >= 0 && curIdx < polyDocPoints.length) {
+            polyDocPoints.splice(curIdx, 1);
+            activePolyHandle = null;
+            updatePolyOverlayUI();
+        }
+    });
+}
+
+function ensurePolyHandles(count) {
+    while (polyHandles.length < count) {
+        const idx = polyHandles.length;
+        const el = document.createElement('div');
+        el.id = `poly-handle-${idx}`;
+        el.className = 'poly-handle';
+        el.style.display = 'none';
+        document.body.appendChild(el);
+        bindPolyHandleEvents(el, idx);
+        polyHandles.push(el);
+    }
+    polyHandles.forEach((h, idx) => {
+        if (h) {
+            h.dataset.index = String(idx);
+            h.title = `꼭짓점 ${idx + 1} (더블클릭: 삭제)`;
+        }
+    });
+}
+
+function clearPolyEdgeHover() {
+    body.classList.remove('poly-edge-hover');
+    if (polyEdgePreview) polyEdgePreview.style.display = 'none';
+}
+
+function findNearestPolyEdge(clientX, clientY, screenPoints, threshold = 10) {
+    const n = screenPoints.length;
+    if (n < 3) return null;
+
+    // 기존 조절점 반경(12px) 안이면 선 추가 대상에서 제외
+    for (let i = 0; i < n; i++) {
+        const dx = clientX - screenPoints[i].x;
+        const dy = clientY - screenPoints[i].y;
+        if (Math.hypot(dx, dy) <= 12) return null;
+    }
+
+    let best = null;
+    for (let i = 0; i < n; i++) {
+        const a = screenPoints[i];
+        const b = screenPoints[(i + 1) % n];
+        const vx = b.x - a.x;
+        const vy = b.y - a.y;
+        const lenSq = vx * vx + vy * vy;
+        if (lenSq < 1) continue;
+
+        let t = ((clientX - a.x) * vx + (clientY - a.y) * vy) / lenSq;
+        t = Math.max(0, Math.min(1, t));
+        const px = a.x + t * vx;
+        const py = a.y + t * vy;
+        const dist = Math.hypot(clientX - px, clientY - py);
+
+        if (dist <= threshold && (!best || dist < best.dist)) {
+            best = { insertIndex: i + 1, x: px, y: py, dist };
+        }
+    }
+    return best;
+}
 
 // [원형 스코프(돋보기) 실시간 확대 렌더링 함수]
 function updateLoupe(targetX, targetY, targetContainer) {
@@ -3367,7 +3585,7 @@ function stopAutoScrollLoop() {
 
 // [자유형 캡처 오버레이 및 툴바 업데이트]
 function updatePolyOverlayUI() {
-    if (!isPolyActive || polyDocPoints.length !== 4) return;
+    if (!isPolyActive || polyDocPoints.length < 3) return;
 
     const scroll = getScrollOffset(activeDragContainer);
     const screenPoints = polyDocPoints.map(p => ({
@@ -3380,13 +3598,17 @@ function updatePolyOverlayUI() {
     if (polyPolygon) polyPolygon.setAttribute('points', ptsString);
     if (polySvg) polySvg.style.display = 'block';
 
-    // 4개 핸들 위치 업데이트
-    screenPoints.forEach((p, idx) => {
-        const handle = polyHandles[idx];
-        if (handle) {
-            handle.style.left = `${p.x}px`;
-            handle.style.top = `${p.y}px`;
+    // 동적 핸들 위치 업데이트
+    ensurePolyHandles(screenPoints.length);
+    polyHandles.forEach((handle, idx) => {
+        if (!handle) return;
+        if (idx < screenPoints.length) {
+            handle.style.left = `${screenPoints[idx].x}px`;
+            handle.style.top = `${screenPoints[idx].y}px`;
             handle.style.display = 'block';
+        } else {
+            handle.style.display = 'none';
+            handle.classList.remove('dragging');
         }
     });
 
@@ -3408,6 +3630,7 @@ function updatePolyOverlayUI() {
 function cleanUpPolyCapture() {
     stopAutoScrollLoop();
     hideLoupe();
+    clearPolyEdgeHover();
     isPolyActive = false;
     polyStep = 'none';
     polyDocPoints = [];
@@ -3443,7 +3666,7 @@ function cancelPolyCapture() {
 
 // [자유형 캡처 완료 실행]
 async function confirmPolyCapture() {
-    if (!isPolyActive || polyDocPoints.length !== 4) return;
+    if (!isPolyActive || polyDocPoints.length < 3) return;
 
     const scroll = getScrollOffset(activeDragContainer);
     const screenPoints = polyDocPoints.map(p => ({
@@ -3460,23 +3683,9 @@ async function confirmPolyCapture() {
 if (btnPolyConfirm) btnPolyConfirm.onclick = (e) => { e.stopPropagation(); confirmPolyCapture(); };
 if (btnPolyCancel) btnPolyCancel.onclick = (e) => { e.stopPropagation(); cancelPolyCapture(); };
 
-// 각 핸들 드래그 시작 이벤트
+// 초기 4개 핸들 이벤트 연결
 polyHandles.forEach((handle, idx) => {
-    if (!handle) return;
-    handle.addEventListener('mousedown', (e) => {
-        if (!isPolyActive || polyStep !== 'adjust') return;
-        e.preventDefault();
-        e.stopPropagation();
-        activePolyHandle = idx;
-        handle.classList.add('dragging');
-        const bounds = getImageBounds(activeDragContainer);
-        const clampedX = Math.max(bounds.left, Math.min(bounds.right, e.clientX));
-        const clampedY = Math.max(bounds.top, Math.min(bounds.bottom, e.clientY));
-        currentDragX = clampedX;
-        currentDragY = clampedY;
-        updateLoupe(clampedX, clampedY, activeDragContainer);
-        startAutoScrollLoop();
-    });
+    bindPolyHandleEvents(handle, idx);
 });
 
 // 직사각형 영역 캡처 버튼 이벤트
@@ -3567,6 +3776,38 @@ window.addEventListener('mousedown', (e) => {
         return;
     }
 
+    // 자유형 조절 모드에서 선(Edge) 위 클릭 시 해당 위치에 새 조절점 추가 후 즉시 드래그
+    if (isPolyActive && polyStep === 'adjust' && e.button === 0 && polyDocPoints.length >= 3) {
+        const scroll = getScrollOffset(activeDragContainer);
+        const screenPoints = polyDocPoints.map(p => ({
+            x: p.docX - scroll.x,
+            y: p.docY - scroll.y
+        }));
+        const hit = findNearestPolyEdge(e.clientX, e.clientY, screenPoints);
+        if (hit) {
+            e.preventDefault();
+            e.stopPropagation();
+            const bounds = getImageBounds(activeDragContainer);
+            const clampedX = Math.max(bounds.left, Math.min(bounds.right, hit.x));
+            const clampedY = Math.max(bounds.top, Math.min(bounds.bottom, hit.y));
+            polyDocPoints.splice(hit.insertIndex, 0, {
+                docX: clampedX + scroll.x,
+                docY: clampedY + scroll.y
+            });
+            activePolyHandle = hit.insertIndex;
+            clearPolyEdgeHover();
+            updatePolyOverlayUI();
+            if (polyHandles[activePolyHandle]) {
+                polyHandles[activePolyHandle].classList.add('dragging');
+            }
+            currentDragX = clampedX;
+            currentDragY = clampedY;
+            updateLoupe(clampedX, clampedY, activeDragContainer);
+            startAutoScrollLoop();
+            return;
+        }
+    }
+
     if (!isSelecting && !(isPolyActive && polyStep === 'drag')) return;
     
     // 브라우저의 기본 드래그/선택 동작을 완전히 방지
@@ -3603,6 +3844,7 @@ window.addEventListener('mousemove', (e) => {
 
     // 1. 자유형 조절 모드에서 핸들 드래그 중인 경우
     if (isPolyActive && polyStep === 'adjust' && activePolyHandle !== null) {
+        clearPolyEdgeHover();
         const bounds = getImageBounds(activeDragContainer);
         const clampedX = Math.max(bounds.left, Math.min(bounds.right, e.clientX));
         const clampedY = Math.max(bounds.top, Math.min(bounds.bottom, e.clientY));
@@ -3613,6 +3855,32 @@ window.addEventListener('mousemove', (e) => {
         };
         updatePolyOverlayUI();
         updateLoupe(clampedX, clampedY, activeDragContainer);
+        return;
+    }
+
+    // 1-2. 자유형 조절 모드에서 선(Edge) 위 호버 시 조절점 추가 커서 및 미리보기 표시
+    if (isPolyActive && polyStep === 'adjust' && activePolyHandle === null) {
+        const overToolbar = polyToolbar && (polyToolbar === e.target || polyToolbar.contains(e.target));
+        if (!overToolbar && polyDocPoints.length >= 3) {
+            const scroll = getScrollOffset(activeDragContainer);
+            const screenPoints = polyDocPoints.map(p => ({
+                x: p.docX - scroll.x,
+                y: p.docY - scroll.y
+            }));
+            const hit = findNearestPolyEdge(e.clientX, e.clientY, screenPoints);
+            if (hit) {
+                body.classList.add('poly-edge-hover');
+                if (polyEdgePreview) {
+                    polyEdgePreview.style.left = `${hit.x}px`;
+                    polyEdgePreview.style.top = `${hit.y}px`;
+                    polyEdgePreview.style.display = 'block';
+                }
+            } else {
+                clearPolyEdgeHover();
+            }
+        } else {
+            clearPolyEdgeHover();
+        }
         return;
     }
 
