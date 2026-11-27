@@ -171,3 +171,47 @@ func TestDecodePSDCorruptNoPanic(t *testing.T) {
 		t.Fatal("expected error for corrupt PSD input")
 	}
 }
+
+func TestCollectDroppedNestedFolder(t *testing.T) {
+	tmp := t.TempDir()
+	nested := filepath.Join(tmp, "에피소드1", "cuts")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tmp, "__MACOSX"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(tmp, "__MACOSX", "._01.png"), []byte("junk"), 0o644)
+	_ = os.WriteFile(filepath.Join(nested, "10.png"), []byte("img"), 0o644)
+	_ = os.WriteFile(filepath.Join(nested, "2.png"), []byte("img"), 0o644)
+
+	res := CollectDroppedPaths([]string{tmp})
+	if res == nil || len(res.Files) != 2 || res.Files[0] != "2.png" || res.Files[1] != "10.png" {
+		t.Fatalf("unexpected nested folder drop result: %#v", res)
+	}
+}
+
+func TestBuildLaunchOpenPayload(t *testing.T) {
+	tmp := t.TempDir()
+	img1 := filepath.Join(tmp, "01.png")
+	img2 := filepath.Join(tmp, "02.png")
+	_ = os.WriteFile(img1, []byte("a"), 0o644)
+	_ = os.WriteFile(img2, []byte("b"), 0o644)
+
+	p := BuildLaunchOpenPayload([]string{img1})
+	if p == nil || p.SingleResult == nil || len(p.SingleResult.Files) != 1 {
+		t.Fatalf("expected single result, got %#v", p)
+	}
+	if p.FolderResult == nil || len(p.FolderResult.Files) != 2 || p.OtherCount != 1 {
+		t.Fatalf("expected folder prompt with otherCount=1, got %#v", p)
+	}
+
+	// Single image alone in folder -> no folder prompt needed
+	aloneDir := t.TempDir()
+	aloneImg := filepath.Join(aloneDir, "only.png")
+	_ = os.WriteFile(aloneImg, []byte("x"), 0o644)
+	p2 := BuildLaunchOpenPayload([]string{aloneImg})
+	if p2 == nil || p2.SingleResult == nil || p2.FolderResult != nil || p2.OtherCount != 0 {
+		t.Fatalf("expected single-only payload without folderResult, got %#v", p2)
+	}
+}

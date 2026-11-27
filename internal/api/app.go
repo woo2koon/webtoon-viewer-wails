@@ -5,16 +5,29 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+// LaunchOpenPayload describes initial files passed via command-line / "Open with".
+type LaunchOpenPayload struct {
+	SingleResult *OpenResult `json:"singleResult"`
+	FolderResult *OpenResult `json:"folderResult,omitempty"`
+	TargetFile   string      `json:"targetFile,omitempty"`
+	OtherCount   int         `json:"otherCount,omitempty"`
+}
+
 // App exposes all ViewerAPI methods bound to the Wails frontend.
 type App struct {
-	ctx     context.Context
-	updater *updateState
+	ctx        context.Context
+	updater    *updateState
+	launchMu   sync.Mutex
+	launchArgs []string
 }
 
 // NewApp constructs a new App instance.
@@ -24,9 +37,68 @@ func NewApp() *App {
 	}
 }
 
+// SetLaunchArgs stores OS command-line arguments passed at startup.
+func (a *App) SetLaunchArgs(args []string) {
+	a.launchMu.Lock()
+	defer a.launchMu.Unlock()
+	a.launchArgs = append([]string(nil), args...)
+}
+
+// BuildLaunchOpenPayload resolves CLI/Open-with paths and checks for sibling images in the same folder.
+func BuildLaunchOpenPayload(args []string) *LaunchOpenPayload {
+	var cleanArgs []string
+	for _, arg := range args {
+		if arg == "" || strings.HasPrefix(arg, "-") {
+			continue
+		}
+		cleanArgs = append(cleanArgs, arg)
+	}
+	if len(cleanArgs) == 0 {
+		return nil
+	}
+
+	if len(cleanArgs) == 1 {
+		norm := NormalizeFSPath(cleanArgs[0])
+		if info, err := os.Stat(norm); err == nil && !info.IsDir() && !isArchiveExt(norm) && isSupportedImageExt(norm, false) {
+			singleRes := ProcessSelectedFiles([]string{norm})
+			if singleRes == nil || len(singleRes.Files) == 0 {
+				return nil
+			}
+			payload := &LaunchOpenPayload{
+				SingleResult: singleRes,
+				TargetFile:   filepath.Base(norm),
+			}
+			if folderRes, folderErr := CollectFolderImages(filepath.Dir(norm)); folderErr == nil && len(folderRes.Files) > 1 {
+				payload.FolderResult = folderRes
+				payload.OtherCount = len(folderRes.Files) - 1
+			}
+			return payload
+		}
+	}
+
+	res := CollectDroppedPaths(cleanArgs)
+	if res == nil || len(res.Files) == 0 {
+		return nil
+	}
+	return &LaunchOpenPayload{
+		SingleResult: res,
+	}
+}
+
+// GetLaunchOpenPayload returns and clears any pending startup file-open payload.
+func (a *App) GetLaunchOpenPayload() *LaunchOpenPayload {
+	a.launchMu.Lock()
+	args := a.launchArgs
+	a.launchArgs = nil
+	a.launchMu.Unlock()
+	return BuildLaunchOpenPayload(args)
+}
+
 // Startup initializes runtime context, restores window position, and registers file drop handling.
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
+
+	go RegisterFileAssociation()
 
 	settings := LoadAllSettings()
 	if winCfg, ok := settings["window"].(map[string]any); ok {

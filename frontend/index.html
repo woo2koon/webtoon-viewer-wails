@@ -346,8 +346,8 @@
     .drop-text { font-size: 24px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
         /* 게이지바 스타일 제거됨 */
 
-        /* 이어보기 팝업 */
-        #resume-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; display: none; justify-content: center; align-items: center; }
+        /* 이어보기 / 연결 프로그램 열기 팝업 */
+        #resume-modal, #launch-choice-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; display: none; justify-content: center; align-items: center; }
         .modal-content { background: #333; color: white; padding: 30px; border-radius: 12px; text-align: center; width: 300px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
         .modal-buttons { display: flex; gap: 10px; margin-top: 20px; justify-content: center; }
         
@@ -402,6 +402,215 @@
             pointer-events: none;
             /* [추가] 테두리 두께가 좌표 계산에 영향을 주지 않도록 설정 */
             box-sizing: border-box; 
+        }
+        #selection-box.adjusting {
+            pointer-events: auto;
+            cursor: move;
+            border-style: solid;
+        }
+        #selection-size-badge {
+            position: absolute;
+            right: 6px;
+            bottom: 6px;
+            background: rgba(18, 20, 24, 0.84);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 5px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            white-space: nowrap;
+            pointer-events: none;
+            font-variant-numeric: tabular-nums;
+            display: none;
+        }
+        .crop-handle {
+            z-index: 10002;
+        }
+        #crop-handle-0, #crop-handle-2 { cursor: nwse-resize; }
+        #crop-handle-1, #crop-handle-3 { cursor: nesw-resize; }
+        body.crop-resizing-ew, body.crop-resizing-ew * { cursor: ew-resize !important; }
+        body.crop-resizing-ns, body.crop-resizing-ns * { cursor: ns-resize !important; }
+
+        #crop-ratio-toolbar {
+            position: fixed;
+            top: auto;
+            bottom: 28px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: none;
+            z-index: 10003;
+            background-color: var(--panel-bg);
+            backdrop-filter: blur(16px) saturate(180%);
+            -webkit-backdrop-filter: blur(16px) saturate(180%);
+            border: 1px solid var(--panel-border);
+            border-radius: 14px;
+            padding: 10px 14px;
+            gap: 10px;
+            align-items: center;
+            box-shadow: 0 12px 32px var(--panel-shadow);
+            color: var(--panel-text);
+            font-size: 13px;
+            user-select: none;
+            pointer-events: auto;
+            white-space: nowrap;
+            transition: background-color 0.3s, color 0.3s, border-color 0.3s;
+        }
+        body.minimap-pinned #crop-ratio-toolbar {
+            left: calc(50% - 50px);
+        }
+        #crop-ratio-toolbar .crop-dropdown {
+            position: relative;
+            min-width: 106px;
+        }
+        #crop-ratio-toolbar .crop-dropdown-trigger {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            height: 34px;
+            box-sizing: border-box;
+            background-color: var(--btn-secondary-bg);
+            color: var(--btn-secondary-text);
+            border: 1px solid var(--panel-border);
+            border-radius: 9px;
+            padding: 0 12px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+            transition: background-color 0.2s, border-color 0.2s;
+        }
+        #crop-ratio-toolbar .crop-dropdown-trigger:hover {
+            background-color: var(--btn-secondary-hover);
+        }
+        #crop-ratio-toolbar .crop-dropdown.open .crop-dropdown-trigger svg {
+            transform: rotate(180deg);
+        }
+        #crop-ratio-toolbar .crop-dropdown-options {
+            position: absolute;
+            bottom: calc(100% + 10px);
+            left: 0;
+            min-width: 100%;
+            background-color: var(--dropdown-bg);
+            border: 1px solid var(--dropdown-border);
+            border-radius: 10px;
+            padding: 6px;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+            display: none;
+            flex-direction: column;
+            gap: 3px;
+            z-index: 10005;
+        }
+        #crop-ratio-toolbar .crop-dropdown.open .crop-dropdown-options {
+            display: flex;
+        }
+        #crop-ratio-toolbar .crop-dropdown-option {
+            padding: 8px 12px;
+            border-radius: 7px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--dropdown-text);
+            cursor: pointer;
+            text-align: left;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        #crop-ratio-toolbar .crop-dropdown-option:hover {
+            background-color: var(--btn-secondary-hover);
+        }
+        #crop-ratio-toolbar .crop-dropdown-option.active {
+            background-color: var(--accent-color);
+            color: #ffffff;
+        }
+        #crop-custom-inputs {
+            display: none;
+            align-items: center;
+            gap: 6px;
+        }
+        #crop-custom-inputs input {
+            width: 54px;
+            height: 34px;
+            box-sizing: border-box;
+            padding: 0 8px;
+            border-radius: 9px;
+            border: 1px solid var(--dropdown-border);
+            background-color: var(--dropdown-bg);
+            color: var(--dropdown-text);
+            font-size: 13px;
+            font-weight: 700;
+            text-align: center;
+            outline: none;
+            font-variant-numeric: tabular-nums;
+        }
+        #crop-custom-inputs input:focus {
+            border-color: var(--accent-color);
+        }
+        #crop-custom-inputs input::-webkit-outer-spin-button,
+        #crop-custom-inputs input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        #btn-crop-rotate {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            height: 34px;
+            box-sizing: border-box;
+            background-color: var(--btn-secondary-bg);
+            color: var(--btn-secondary-text);
+            border: 1px solid var(--panel-border);
+            border-radius: 9px;
+            padding: 0 12px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+        #btn-crop-rotate:hover {
+            background-color: var(--btn-secondary-hover);
+        }
+        #btn-crop-rotate:active {
+            transform: scale(0.95);
+        }
+        #crop-ratio-toolbar .crop-toolbar-divider {
+            width: 1px;
+            height: 22px;
+            background: var(--divider-color);
+            margin: 0 2px;
+        }
+        #crop-ratio-toolbar .poly-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 34px;
+            box-sizing: border-box;
+            padding: 0 14px;
+            font-size: 13px;
+            font-weight: 700;
+            border-radius: 9px;
+            border: none;
+            cursor: pointer;
+            transition: background-color 0.2s, filter 0.2s, transform 0.1s;
+        }
+        #crop-ratio-toolbar .poly-btn:active {
+            transform: scale(0.97);
+        }
+        #crop-ratio-toolbar .poly-btn-confirm {
+            background-color: #34c759;
+            color: #ffffff;
+            display: none;
+        }
+        #crop-ratio-toolbar .poly-btn-confirm:hover {
+            filter: brightness(1.08);
+        }
+        #crop-ratio-toolbar .poly-btn-cancel {
+            background-color: var(--btn-secondary-bg);
+            color: var(--btn-secondary-text);
+            border: 1px solid var(--panel-border);
+        }
+        #crop-ratio-toolbar .poly-btn-cancel:hover {
+            background-color: var(--btn-secondary-hover);
         }
 
         /* [자유형 캡처 오버레이 및 핸들 스타일] */
@@ -1036,7 +1245,46 @@
     <!-- 로딩 오버레이 제거됨 -->
 
     <!-- 영역 선택 박스 -->
-    <div id="selection-box"></div>
+    <div id="selection-box"><span id="selection-size-badge"></span></div>
+    <div id="crop-handle-0" class="poly-handle crop-handle" data-index="0"></div>
+    <div id="crop-handle-1" class="poly-handle crop-handle" data-index="1"></div>
+    <div id="crop-handle-2" class="poly-handle crop-handle" data-index="2"></div>
+    <div id="crop-handle-3" class="poly-handle crop-handle" data-index="3"></div>
+    <div id="crop-ratio-toolbar">
+        <div class="crop-dropdown" id="dropdown-crop-ratio">
+            <div class="crop-dropdown-trigger" id="dropdown-crop-ratio-trigger">
+                <span id="crop-ratio-label">자유</span>
+                <svg class="icon" style="width: 12px; height: 12px; transition: transform 0.2s;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+            <div class="crop-dropdown-options">
+                <div class="crop-dropdown-option active" data-ratio="free">자유</div>
+                <div class="crop-dropdown-option" data-ratio="1:1">1:1</div>
+                <div class="crop-dropdown-option" data-ratio="4:3">4:3</div>
+                <div class="crop-dropdown-option" data-ratio="3:4">3:4</div>
+                <div class="crop-dropdown-option" data-ratio="16:9">16:9</div>
+                <div class="crop-dropdown-option" data-ratio="9:16">9:16</div>
+                <div class="crop-dropdown-option" data-ratio="custom">커스텀</div>
+            </div>
+        </div>
+        <div id="crop-custom-inputs">
+            <input type="number" id="crop-custom-w" min="1" max="9999" value="4" title="가로 비율">
+            <span style="font-weight: 700; opacity: 0.7;">:</span>
+            <input type="number" id="crop-custom-h" min="1" max="9999" value="3" title="세로 비율">
+        </div>
+        <button id="btn-crop-rotate" title="가로/세로 비율 회전">
+            <svg class="icon" style="width: 14px; height: 14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+            <span>회전</span>
+        </button>
+        <span class="crop-toolbar-divider"></span>
+        <button id="btn-crop-confirm" class="poly-btn poly-btn-confirm">
+            <svg class="icon" style="width: 14px; height: 14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>캡처 (Enter)</span>
+        </button>
+        <button id="btn-crop-cancel" class="poly-btn poly-btn-cancel">
+            <svg class="icon" style="width: 14px; height: 14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <span>취소 (Esc)</span>
+        </button>
+    </div>
 
     <!-- 자유형(4점) 캡처 오버레이 및 핸들 -->
     <svg id="poly-capture-svg">
@@ -1132,6 +1380,17 @@
             <div class="modal-buttons">
                 <button class="action-btn btn-primary" style="padding: 8px 20px; width:auto;" id="btn-resume-yes">네</button>
                 <button class="action-btn btn-secondary" style="padding: 8px 20px; width:auto;" id="btn-resume-no">아니요</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="launch-choice-modal">
+        <div class="modal-content" style="width: 340px;">
+            <h3>이미지 열기</h3>
+            <p id="launch-choice-desc" style="color:#aaa; font-size:14px; margin-top:10px; line-height:1.5;">폴더 내에 다른 이미지가 있습니다.<br>어떻게 여시겠습니까?</p>
+            <div class="modal-buttons">
+                <button class="action-btn btn-primary" style="padding: 8px 16px; width:auto;" id="btn-launch-folder">폴더 전체 열기</button>
+                <button class="action-btn btn-secondary" style="padding: 8px 16px; width:auto;" id="btn-launch-single">이 파일만 열기</button>
             </div>
         </div>
     </div>

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -299,14 +300,34 @@ func CollectDroppedPaths(rawPaths []string) *OpenResult {
 			if readErr != nil {
 				continue
 			}
+			var dirImages []string
 			for _, e := range entries {
 				if e.IsDir() {
 					continue
 				}
 				if isSupportedImageExt(e.Name(), false) {
-					collected = append(collected, NormalizeFSPath(filepath.Join(p, e.Name())))
+					dirImages = append(dirImages, NormalizeFSPath(filepath.Join(p, e.Name())))
 				}
 			}
+			if len(dirImages) == 0 {
+				_ = filepath.WalkDir(p, func(path string, d fs.DirEntry, walkErr error) error {
+					if walkErr != nil {
+						return nil
+					}
+					name := d.Name()
+					if d.IsDir() {
+						if path != p && (name == "__MACOSX" || strings.HasPrefix(name, ".")) {
+							return filepath.SkipDir
+						}
+						return nil
+					}
+					if isSupportedImageExt(name, false) {
+						dirImages = append(dirImages, NormalizeFSPath(path))
+					}
+					return nil
+				})
+			}
+			collected = append(collected, dirImages...)
 		} else if isSupportedImageExt(p, false) {
 			collected = append(collected, p)
 		}

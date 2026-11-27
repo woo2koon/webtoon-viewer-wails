@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"log"
+	"os"
 
 	"webtoon-viewer-pro/internal/api"
 	"webtoon-viewer-pro/internal/menu"
@@ -20,6 +21,9 @@ var assets embed.FS
 
 func main() {
 	app := api.NewApp()
+	if len(os.Args) > 1 {
+		app.SetLaunchArgs(os.Args[1:])
+	}
 
 	settings := api.LoadAllSettings()
 	width := 690
@@ -48,7 +52,7 @@ func main() {
 		},
 		DragAndDrop: &options.DragAndDrop{
 			EnableFileDrop:     true,
-			DisableWebViewDrop: true,
+			DisableWebViewDrop: false,
 			CSSDropProperty:    "--wails-drop-target",
 			CSSDropValue:       "drop",
 		},

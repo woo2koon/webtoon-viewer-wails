@@ -33,6 +33,7 @@
             convert_psd_data: (dataStr) => callApp('ConvertPsdData', dataStr),
             save_image: (dataUrl, filename) => callApp('SaveImage', dataUrl, filename),
             open_new_window: () => callApp('OpenNewWindow'),
+            get_launch_open_payload: () => callApp('GetLaunchOpenPayload'),
             debug_log: (msg) => callApp('DebugLog', String(msg))
         };
     }
@@ -82,6 +83,7 @@
             }
 
             if (typeof window.finalizePathAndRender === 'function') {
+                window.__WAILS_LAST_DROP_TS__ = Date.now();
                 window.finalizePathAndRender(payload.result, side);
             }
         });

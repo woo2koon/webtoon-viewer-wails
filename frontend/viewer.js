@@ -1307,6 +1307,23 @@ async function loadSettings() {
         toggleCaptureLoupeEl.checked = isCaptureLoupeEnabled;
     }
 
+    // 11-2. 영역 지정 캡처 고정 비율 설정 복원
+    if (app.captureCustomRatio && typeof app.captureCustomRatio === 'object') {
+        const cw = parseInt(app.captureCustomRatio.w, 10);
+        const ch = parseInt(app.captureCustomRatio.h, 10);
+        if (cw > 0 && ch > 0) {
+            customCropW = cw;
+            customCropH = ch;
+            const wIn = document.getElementById('crop-custom-w');
+            const hIn = document.getElementById('crop-custom-h');
+            if (wIn) wIn.value = String(cw);
+            if (hIn) hIn.value = String(ch);
+        }
+    }
+    if (typeof setSelectedCropRatio === 'function') {
+        setSelectedCropRatio(app.captureAspectRatio || 'free', false);
+    }
+
     // 12. 캡처 클립보드 자동 복사 설정
     isCaptureClipboardEnabled = app.captureClipboard !== false;
     const toggleCaptureClipboardEl = document.getElementById('toggle-capture-clipboard');
@@ -2351,6 +2368,10 @@ function showZoomHud(percent, modeLabel) {
     if (valEl) valEl.textContent = `${percent}%`;
     if (subEl) subEl.textContent = `${modeLabel} · Alt+0 초기화`;
 
+    // 가로 스크롤바 생성 시에도 창 하단 기준 물리적 위치가 위로 들리지 않도록 보정
+    const hScrollbar = Math.max(0, window.innerHeight - document.documentElement.clientHeight);
+    hud.style.bottom = `${Math.max(12, 36 - hScrollbar)}px`;
+
     hud.classList.add('show');
 
     if (zoomHudTimer) clearTimeout(zoomHudTimer);
@@ -2462,6 +2483,26 @@ function resetZoomToDefault() {
     updateMinimapViewportIndicator();
     showZoomHud(100, isOriginal ? '원본 크기' : '화면 크기');
 }
+
+function isZoomedState() {
+    if (body.classList.contains('view-mode-original')) {
+        return currentOriginalZoomPercent !== 100;
+    }
+    return body.classList.contains('zoom-free') || currentFitZoomPercent !== 100;
+}
+
+window.addEventListener('dblclick', (e) => {
+    if (!body.classList.contains('has-images')) return;
+    if (!isZoomedState()) return;
+    if ((typeof isSelecting !== 'undefined' && isSelecting) || (typeof isPolyActive !== 'undefined' && isPolyActive)) {
+        return;
+    }
+    if (e.target && e.target.closest && e.target.closest('#settings-panel, #menu-btn, #nav-sidebar, #context-menu, #info-modal, #update-modal-backdrop, #resume-modal, #launch-choice-modal, .poly-handle, button, input, select, a')) {
+        return;
+    }
+    e.preventDefault();
+    resetZoomToDefault();
+});
 
 // ============================================================
 //  마우스 휠 클릭(중간 버튼) 드래그 핸드툴 이동
@@ -2729,10 +2770,43 @@ if (toggleCaptureClipboard) {
 // 단축키 로직 수정 (기존 window.onkeydown을 찾아서 내용을 추가하세요)
 const originalOnKeyDown = window.onkeydown;
 window.onkeydown = (e) => {
-    // [추가] 영역 지정 캡처 중 ESC 누르면 취소
+    // Escape 키로 캡처 취소
     if (e.key === 'Escape' && typeof isSelecting !== 'undefined' && isSelecting) {
         endCropCapture(null);
         return;
+    }
+
+    // [추가] 영역 지정 캡처 조절 단계에서 Enter 키로 캡처 확정
+    if (e.key === 'Enter' && typeof isSelecting !== 'undefined' && isSelecting && typeof cropStep !== 'undefined' && cropStep === 'adjust') {
+        e.preventDefault();
+        confirmCropCapture();
+        return;
+    }
+
+    // [추가] 영역 지정 캡처 조절 단계에서 Alt+방향키로 1px 정밀 이동
+    if (e.altKey && typeof isSelecting !== 'undefined' && isSelecting && typeof cropStep !== 'undefined' && cropStep === 'adjust' && cropDocRect) {
+        let dx = 0;
+        let dy = 0;
+        if (e.key === 'ArrowLeft') dx = -1;
+        else if (e.key === 'ArrowRight') dx = 1;
+        else if (e.key === 'ArrowUp') dy = -1;
+        else if (e.key === 'ArrowDown') dy = 1;
+
+        if (dx !== 0 || dy !== 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            altWheelZoomed = true;
+            const bounds = getImageBounds(activeDragContainer);
+            const scroll = getScrollOffset(activeDragContainer);
+            const curLeft = cropDocRect.docLeft - scroll.x;
+            const curTop = cropDocRect.docTop - scroll.y;
+            const nextLeft = Math.max(bounds.left, Math.min(bounds.right - cropDocRect.width, curLeft + dx));
+            const nextTop = Math.max(bounds.top, Math.min(bounds.bottom - cropDocRect.height, curTop + dy));
+            cropDocRect.docLeft = nextLeft + scroll.x;
+            cropDocRect.docTop = nextTop + scroll.y;
+            updateCropAdjustUI();
+            return;
+        }
     }
 
 
@@ -2817,9 +2891,6 @@ window.addEventListener('dragleave', (e) => {
 window.addEventListener('drop', async (e) => { 
     e.preventDefault(); 
     if (dropOverlay) dropOverlay.style.display = 'none';
-    if (window.__WAILS_APP__) {
-        return;
-    }
     
     let side = 'left';
     if (isCompareMode) {
@@ -2828,6 +2899,36 @@ window.addEventListener('drop', async (e) => {
         if (clientX > width / 2) {
             side = 'right';
         }
+    }
+
+    // 동기 구간에서 DataTransfer 항목 미리 추출 (await 이후 초기화 방지)
+    const entries = [];
+    if (e.dataTransfer && e.dataTransfer.items) {
+        for (let i = 0; i < e.dataTransfer.items.length; i++) {
+            const item = e.dataTransfer.items[i];
+            if (item.kind === 'file') {
+                const entry = item.webkitGetAsEntry();
+                if (entry) entries.push(entry);
+            }
+        }
+    }
+    const fallbackFiles = (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0)
+        ? Array.from(e.dataTransfer.files)
+        : [];
+
+    if (window.__WAILS_APP__) {
+        // Wails 네이티브 OnFileDrop 처리 대기 후, 폴더 등 경로 미수신 시 webkitGetAsEntry 폴백 실행
+        await new Promise(r => setTimeout(r, 100));
+        if (window.__WAILS_LAST_DROP_TS__ && (Date.now() - window.__WAILS_LAST_DROP_TS__ < 500)) {
+            return;
+        }
+        if (entries.length > 0) {
+            const files = await getFilesFromEntries(entries);
+            if (files.length > 0) startProcess(files, side);
+        } else if (fallbackFiles.length > 0) {
+            startProcess(fallbackFiles, side);
+        }
+        return;
     }
 
     // 1. Windows WebView2인 경우 postMessageWithAdditionalObjects로 실제 OS 파일 경로를 파이썬으로 전달
@@ -3244,6 +3345,448 @@ if (!selectionBox.id) {
     selectionBox.id = 'selection-box';
     document.body.appendChild(selectionBox);
 }
+const selectionSizeBadge = document.getElementById('selection-size-badge');
+const cropHandles = [0, 1, 2, 3].map(i => document.getElementById(`crop-handle-${i}`)).filter(Boolean);
+const cropRatioToolbar = document.getElementById('crop-ratio-toolbar');
+const btnCropConfirm = document.getElementById('btn-crop-confirm');
+const btnCropCancel = document.getElementById('btn-crop-cancel');
+
+const CROP_RATIO_MAP = {
+    free: null,
+    '1:1': 1,
+    '4:3': 4 / 3,
+    '3:4': 3 / 4,
+    '16:9': 16 / 9,
+    '9:16': 9 / 16
+};
+const CROP_RATIO_LABELS = {
+    free: '자유',
+    '1:1': '1:1',
+    '4:3': '4:3',
+    '3:4': '3:4',
+    '16:9': '16:9',
+    '9:16': '9:16',
+    custom: '커스텀'
+};
+const CROP_RATIO_SWAP = {
+    '4:3': '3:4',
+    '3:4': '4:3',
+    '16:9': '9:16',
+    '9:16': '16:9'
+};
+const dropdownCropRatio = document.getElementById('dropdown-crop-ratio');
+const dropdownCropRatioTrigger = document.getElementById('dropdown-crop-ratio-trigger');
+const cropRatioLabel = document.getElementById('crop-ratio-label');
+const cropCustomInputs = document.getElementById('crop-custom-inputs');
+const cropCustomWInput = document.getElementById('crop-custom-w');
+const cropCustomHInput = document.getElementById('crop-custom-h');
+const btnCropRotate = document.getElementById('btn-crop-rotate');
+
+let selectedCropRatio = 'free';
+let customCropW = 4;
+let customCropH = 3;
+let cropStep = 'none'; // 'none' | 'drag' | 'adjust'
+let cropDocRect = null; // { docLeft, docTop, width, height }
+let activeCropHandle = null; // 0: TL, 1: TR, 2: BR, 3: BL
+let activeCropEdge = null;   // 'left' | 'right' | 'top' | 'bottom'
+let cropEdgeOrigDocRect = null;
+let isCropDragging = false;
+let isCropMoving = false;
+let cropMoveStartX = 0;
+let cropMoveStartY = 0;
+let cropMoveOrigDocRect = null;
+let lastCropShiftKey = false;
+
+function getActiveCropAspectRatio(shiftKey = false) {
+    if (selectedCropRatio === 'free') {
+        return shiftKey ? 1 : null;
+    }
+    if (selectedCropRatio === 'custom') {
+        return (customCropW > 0 && customCropH > 0) ? (customCropW / customCropH) : null;
+    }
+    return CROP_RATIO_MAP[selectedCropRatio] || null;
+}
+
+function updateSelectionBadgeText(left, top, width, height) {
+    if (!selectionSizeBadge) return;
+    if (width < 2 || height < 2) {
+        selectionSizeBadge.style.display = 'none';
+        return;
+    }
+    const activeCont = activeDragContainer || container || document.body;
+    const pages = Array.from(activeCont.querySelectorAll('.webtoon-page'));
+    let scaleRatio = 1;
+    for (const p of pages) {
+        const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
+        if (!img || !img.offsetWidth) continue;
+        const r = img.getBoundingClientRect();
+        if (r.bottom > top && r.top < top + height) {
+            scaleRatio = (img.naturalWidth || img.width) / img.offsetWidth;
+            break;
+        }
+    }
+    const pxW = Math.max(1, Math.round(width * scaleRatio));
+    const pxH = Math.max(1, Math.round(height * scaleRatio));
+    let ratioTag = '';
+    if (selectedCropRatio === 'custom') {
+        ratioTag = ` (${customCropW}:${customCropH})`;
+    } else if (selectedCropRatio !== 'free') {
+        ratioTag = ` (${selectedCropRatio})`;
+    }
+    selectionSizeBadge.textContent = `${pxW} × ${pxH}${ratioTag}`;
+    selectionSizeBadge.style.display = 'block';
+}
+
+function constrainRectFromAnchor(anchorX, anchorY, curX, curY, bounds, ratio) {
+    const dx = curX - anchorX;
+    const dy = curY - anchorY;
+    const signX = dx >= 0 ? 1 : -1;
+    const signY = dy >= 0 ? 1 : -1;
+
+    const maxW = Math.max(0, signX >= 0 ? bounds.right - anchorX : anchorX - bounds.left);
+    const maxH = Math.max(0, signY >= 0 ? bounds.bottom - anchorY : anchorY - bounds.top);
+
+    let w = Math.min(Math.abs(dx), maxW);
+    let h = Math.min(Math.abs(dy), maxH);
+
+    if (ratio && ratio > 0) {
+        const rawW = Math.abs(dx);
+        const rawH = Math.abs(dy);
+        w = Math.max(rawW, rawH * ratio);
+        h = w / ratio;
+        if (w > maxW || h > maxH) {
+            const scale = Math.min(w > 0 ? maxW / w : 0, h > 0 ? maxH / h : 0);
+            w *= scale;
+            h *= scale;
+        }
+    }
+
+    const left = signX >= 0 ? anchorX : anchorX - w;
+    const top = signY >= 0 ? anchorY : anchorY - h;
+    return { left, top, width: w, height: h };
+    const cornerX = signX >= 0 ? left + w : left;
+    const cornerY = signY >= 0 ? top + h : top;
+    return { left, top, width: w, height: h, cornerX, cornerY };
+}
+
+function fitCropRectToRatio(ratio) {
+    if (!cropDocRect) return;
+    const bounds = getImageBounds(activeDragContainer);
+    const scroll = getScrollOffset(activeDragContainer);
+    const curLeft = cropDocRect.docLeft - scroll.x;
+    const curTop = cropDocRect.docTop - scroll.y;
+    const cx = curLeft + cropDocRect.width / 2;
+    const cy = curTop + cropDocRect.height / 2;
+
+    let w = cropDocRect.width;
+    let h = cropDocRect.height;
+    if (ratio && ratio > 0) {
+        const area = Math.max(400, w * h);
+        w = Math.sqrt(area * ratio);
+        h = w / ratio;
+        const maxW = Math.max(20, bounds.right - bounds.left);
+        const maxH = Math.max(20, bounds.bottom - bounds.top);
+        if (w > maxW || h > maxH) {
+            const scale = Math.min(maxW / w, maxH / h);
+            w *= scale;
+            h *= scale;
+        }
+    }
+
+    const left = Math.max(bounds.left, Math.min(bounds.right - w, cx - w / 2));
+    const top = Math.max(bounds.top, Math.min(bounds.bottom - h, cy - h / 2));
+    cropDocRect = {
+        docLeft: left + scroll.x,
+        docTop: top + scroll.y,
+        width: w,
+        height: h
+    };
+}
+
+function updateCropAdjustUI() {
+    if (!isSelecting || cropStep !== 'adjust' || !cropDocRect) return;
+    const scroll = getScrollOffset(activeDragContainer);
+    const left = cropDocRect.docLeft - scroll.x;
+    const top = cropDocRect.docTop - scroll.y;
+    const w = cropDocRect.width;
+    const h = cropDocRect.height;
+
+    selectionBox.style.left = `${left}px`;
+    selectionBox.style.top = `${top}px`;
+    selectionBox.style.width = `${w}px`;
+    selectionBox.style.height = `${h}px`;
+    selectionBox.style.display = 'block';
+    selectionBox.classList.add('adjusting');
+    updateSelectionBadgeText(left, top, w, h);
+
+    const corners = [
+        { x: left, y: top },
+        { x: left + w, y: top },
+        { x: left + w, y: top + h },
+        { x: left, y: top + h }
+    ];
+    cropHandles.forEach((handle, idx) => {
+        if (handle && corners[idx]) {
+            handle.style.left = `${corners[idx].x}px`;
+            handle.style.top = `${corners[idx].y}px`;
+            handle.style.display = 'block';
+        }
+    });
+    if (btnCropConfirm) btnCropConfirm.style.display = 'inline-flex';
+}
+
+function updateCropRotateBtnVisibility() {
+    if (!btnCropRotate) return;
+    const canRotate = (selectedCropRatio !== 'free' && selectedCropRatio !== '1:1') &&
+        !(selectedCropRatio === 'custom' && customCropW === customCropH);
+    btnCropRotate.style.display = canRotate ? 'inline-flex' : 'none';
+}
+
+function setSelectedCropRatio(ratioKey, persist = true) {
+    const valid = Object.prototype.hasOwnProperty.call(CROP_RATIO_LABELS, ratioKey) ? ratioKey : 'free';
+    selectedCropRatio = valid;
+
+    if (cropRatioLabel) {
+        cropRatioLabel.textContent = CROP_RATIO_LABELS[valid] || '자유';
+    }
+    if (dropdownCropRatio) {
+        dropdownCropRatio.querySelectorAll('.crop-dropdown-option').forEach(opt => {
+            opt.classList.toggle('active', opt.dataset.ratio === valid);
+        });
+    }
+    if (cropCustomInputs) {
+        cropCustomInputs.style.display = valid === 'custom' ? 'flex' : 'none';
+    }
+    updateCropRotateBtnVisibility();
+
+    if (persist && window.pywebview && window.pywebview.api) {
+        window.pywebview.api.save_settings({ app: { captureAspectRatio: valid } });
+    }
+    if (isSelecting && cropStep === 'adjust' && cropDocRect) {
+        fitCropRectToRatio(getActiveCropAspectRatio(false));
+        updateCropAdjustUI();
+    }
+}
+
+function rotateCropAspectRatio() {
+    if (selectedCropRatio === 'custom') {
+        const prevW = customCropW;
+        customCropW = customCropH;
+        customCropH = prevW;
+        if (cropCustomWInput) cropCustomWInput.value = String(customCropW);
+        if (cropCustomHInput) cropCustomHInput.value = String(customCropH);
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_settings({ app: { captureCustomRatio: { w: customCropW, h: customCropH } } });
+        }
+        if (isSelecting && cropStep === 'adjust' && cropDocRect) {
+            fitCropRectToRatio(getActiveCropAspectRatio(false));
+            updateCropAdjustUI();
+        }
+        return;
+    }
+    const swapped = CROP_RATIO_SWAP[selectedCropRatio];
+    if (swapped) {
+        setSelectedCropRatio(swapped, true);
+    }
+}
+
+async function confirmCropCapture() {
+    if (!isSelecting || cropStep !== 'adjust') return;
+    const rect = selectionBox.getBoundingClientRect();
+    await endCropCapture(rect);
+}
+
+if (dropdownCropRatio && dropdownCropRatioTrigger) {
+    dropdownCropRatioTrigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dropdownCropRatio.classList.toggle('open');
+    });
+    dropdownCropRatio.querySelectorAll('.crop-dropdown-option').forEach(opt => {
+        opt.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setSelectedCropRatio(opt.dataset.ratio, true);
+            dropdownCropRatio.classList.remove('open');
+        });
+    });
+    window.addEventListener('click', (e) => {
+        if (!dropdownCropRatio.contains(e.target)) {
+            dropdownCropRatio.classList.remove('open');
+        }
+    });
+}
+
+function handleCustomCropInputChange() {
+    const w = Math.max(1, Math.min(9999, parseInt(cropCustomWInput ? cropCustomWInput.value : '4', 10) || 1));
+    const h = Math.max(1, Math.min(9999, parseInt(cropCustomHInput ? cropCustomHInput.value : '3', 10) || 1));
+    customCropW = w;
+    customCropH = h;
+    updateCropRotateBtnVisibility();
+    if (window.pywebview && window.pywebview.api) {
+        window.pywebview.api.save_settings({ app: { captureCustomRatio: { w, h } } });
+    }
+    if (isSelecting && cropStep === 'adjust' && cropDocRect && selectedCropRatio === 'custom') {
+        fitCropRectToRatio(getActiveCropAspectRatio(false));
+        updateCropAdjustUI();
+    }
+}
+
+[cropCustomWInput, cropCustomHInput].forEach(inp => {
+    if (!inp) return;
+    inp.addEventListener('input', handleCustomCropInputChange);
+    inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            inp.blur();
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            inp.blur();
+            if (isSelecting) endCropCapture(null);
+        }
+    });
+});
+
+if (btnCropRotate) {
+    btnCropRotate.addEventListener('click', (e) => {
+        e.stopPropagation();
+        rotateCropAspectRatio();
+    });
+}
+if (btnCropConfirm) {
+    btnCropConfirm.addEventListener('click', (e) => {
+        e.stopPropagation();
+        confirmCropCapture();
+    });
+}
+if (btnCropCancel) {
+    btnCropCancel.addEventListener('click', (e) => {
+        e.stopPropagation();
+        endCropCapture(null);
+    });
+}
+
+cropHandles.forEach((handle, idx) => {
+    handle.addEventListener('mousedown', (e) => {
+        if (!isSelecting || cropStep !== 'adjust' || e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        activeCropHandle = idx;
+        handle.classList.add('dragging');
+        currentDragX = e.clientX;
+        currentDragY = e.clientY;
+        updateLoupe(e.clientX, e.clientY, activeDragContainer);
+        startAutoScrollLoop();
+    });
+});
+
+function detectCropEdge(clientX, clientY, rect, threshold = 8) {
+    if (!rect || rect.width < 16 || rect.height < 16) return null;
+    if (Math.abs(clientX - rect.left) <= threshold && clientY >= rect.top - threshold && clientY <= rect.bottom + threshold) {
+        return 'left';
+    }
+    if (Math.abs(clientX - rect.right) <= threshold && clientY >= rect.top - threshold && clientY <= rect.bottom + threshold) {
+        return 'right';
+    }
+    if (Math.abs(clientY - rect.top) <= threshold && clientX >= rect.left - threshold && clientX <= rect.right + threshold) {
+        return 'top';
+    }
+    if (Math.abs(clientY - rect.bottom) <= threshold && clientX >= rect.left - threshold && clientX <= rect.right + threshold) {
+        return 'bottom';
+    }
+    return null;
+}
+
+function resizeFromCropEdge(edge, clientX, clientY, origDocRect, bounds, scroll, ratio) {
+    const origLeft = origDocRect.docLeft - scroll.x;
+    const origTop = origDocRect.docTop - scroll.y;
+    const origRight = origLeft + origDocRect.width;
+    const origBottom = origTop + origDocRect.height;
+    const cx = (origLeft + origRight) / 2;
+    const cy = (origTop + origBottom) / 2;
+
+    let left = origLeft;
+    let top = origTop;
+    let w = origDocRect.width;
+    let h = origDocRect.height;
+
+    if (!ratio) {
+        if (edge === 'left') {
+            left = Math.max(bounds.left, Math.min(origRight - 10, clientX));
+            w = origRight - left;
+        } else if (edge === 'right') {
+            const right = Math.max(origLeft + 10, Math.min(bounds.right, clientX));
+            w = right - origLeft;
+        } else if (edge === 'top') {
+            top = Math.max(bounds.top, Math.min(origBottom - 10, clientY));
+            h = origBottom - top;
+        } else if (edge === 'bottom') {
+            const bottom = Math.max(origTop + 10, Math.min(bounds.bottom, clientY));
+            h = bottom - origTop;
+        }
+        return { left, top, width: w, height: h };
+    }
+
+    const maxBoundsW = Math.max(10, bounds.right - bounds.left);
+    const maxBoundsH = Math.max(10, bounds.bottom - bounds.top);
+
+    if (edge === 'left' || edge === 'right') {
+        const maxW = edge === 'left' ? Math.max(10, origRight - bounds.left) : Math.max(10, bounds.right - origLeft);
+        const rawW = edge === 'left' ? (origRight - clientX) : (clientX - origLeft);
+        w = Math.max(10, Math.min(maxW, rawW));
+        h = w / ratio;
+        if (h > maxBoundsH) {
+            h = maxBoundsH;
+            w = h * ratio;
+        }
+        left = edge === 'left' ? (origRight - w) : origLeft;
+        top = Math.max(bounds.top, Math.min(bounds.bottom - h, cy - h / 2));
+    } else {
+        const maxH = edge === 'top' ? Math.max(10, origBottom - bounds.top) : Math.max(10, bounds.bottom - origTop);
+        const rawH = edge === 'top' ? (origBottom - clientY) : (clientY - origTop);
+        h = Math.max(10, Math.min(maxH, rawH));
+        w = h * ratio;
+        if (w > maxBoundsW) {
+            w = maxBoundsW;
+            h = w / ratio;
+        }
+        top = edge === 'top' ? (origBottom - h) : origTop;
+        left = Math.max(bounds.left, Math.min(bounds.right - w, cx - w / 2));
+    }
+    return { left, top, width: w, height: h };
+}
+
+selectionBox.addEventListener('mousedown', (e) => {
+    if (!isSelecting || cropStep !== 'adjust' || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const edge = detectCropEdge(e.clientX, e.clientY, selectionBox.getBoundingClientRect());
+    if (edge) {
+        activeCropEdge = edge;
+        cropEdgeOrigDocRect = { ...cropDocRect };
+        body.classList.remove('crop-resizing-ew', 'crop-resizing-ns');
+        body.classList.add((edge === 'left' || edge === 'right') ? 'crop-resizing-ew' : 'crop-resizing-ns');
+        currentDragX = e.clientX;
+        currentDragY = e.clientY;
+        updateLoupe(e.clientX, e.clientY, activeDragContainer);
+        startAutoScrollLoop();
+        return;
+    }
+    isCropMoving = true;
+    cropMoveStartX = e.clientX;
+    cropMoveStartY = e.clientY;
+    cropMoveOrigDocRect = { ...cropDocRect };
+});
+
+selectionBox.addEventListener('mousemove', (e) => {
+    if (!isSelecting || cropStep !== 'adjust' || activeCropHandle !== null || activeCropEdge !== null || isCropMoving) return;
+    const edge = detectCropEdge(e.clientX, e.clientY, selectionBox.getBoundingClientRect());
+    if (edge === 'left' || edge === 'right') {
+        selectionBox.style.cursor = 'ew-resize';
+    } else if (edge === 'top' || edge === 'bottom') {
+        selectionBox.style.cursor = 'ns-resize';
+    } else {
+        selectionBox.style.cursor = 'move';
+    }
+});
 
 const polySvg = document.getElementById('poly-capture-svg');
 const polyPolygon = document.getElementById('poly-capture-polygon');
@@ -3475,7 +4018,7 @@ function getImageBounds(targetContainer) {
 }
 
 function updateSelectionBox() {
-    if (!isSelecting && !(isPolyActive && polyStep === 'drag')) return;
+    if (!(isSelecting && cropStep === 'drag') && !(isPolyActive && polyStep === 'drag')) return;
     
     let currentScrollLeft = 0;
     let currentScrollTop = 0;
@@ -3496,7 +4039,7 @@ function updateSelectionBox() {
     const adjustedStartX = startX - deltaScrollX;
     const adjustedStartY = startY - deltaScrollY;
     
-    // 웹툰 이미지 영역 기준 경계값 계산 및 제한 적용 (자유로운 수동 드래그 지정)
+    // 웹툰 이미지 영역 기준 경계값 계산 및 제한 적용
     const bounds = getImageBounds(activeDragContainer);
     
     const clampedAdjustedStartX = Math.max(bounds.left, Math.min(bounds.right, adjustedStartX));
@@ -3505,15 +4048,26 @@ function updateSelectionBox() {
     const clampedCurrentDragX = Math.max(bounds.left, Math.min(bounds.right, currentDragX));
     const clampedCurrentDragY = Math.max(bounds.top, Math.min(bounds.bottom, currentDragY));
 
-    const left = Math.min(clampedAdjustedStartX, clampedCurrentDragX);
-    const top = Math.min(clampedAdjustedStartY, clampedCurrentDragY);
-    const width = Math.abs(clampedAdjustedStartX - clampedCurrentDragX);
-    const height = Math.abs(clampedAdjustedStartY - clampedCurrentDragY);
+    const ratio = (isSelecting && cropStep === 'drag') ? getActiveCropAspectRatio(lastCropShiftKey) : null;
+    const rect = constrainRectFromAnchor(
+        clampedAdjustedStartX,
+        clampedAdjustedStartY,
+        clampedCurrentDragX,
+        clampedCurrentDragY,
+        bounds,
+        ratio
+    );
     
-    selectionBox.style.left = `${left}px`;
-    selectionBox.style.top = `${top}px`;
-    selectionBox.style.width = `${width}px`;
-    selectionBox.style.height = `${height}px`;
+    selectionBox.style.left = `${rect.left}px`;
+    selectionBox.style.top = `${rect.top}px`;
+    selectionBox.style.width = `${rect.width}px`;
+    selectionBox.style.height = `${rect.height}px`;
+    if (isSelecting) {
+        updateSelectionBadgeText(rect.left, rect.top, rect.width, rect.height);
+    } else if (selectionSizeBadge) {
+        selectionSizeBadge.style.display = 'none';
+    }
+    return { cornerX: rect.cornerX, cornerY: rect.cornerY };
 }
 
 function startAutoScrollLoop() {
@@ -3523,7 +4077,9 @@ function startAutoScrollLoop() {
     const speed = 15;
     
     function tick() {
-        if (!isSelecting && !(isPolyActive && (polyStep === 'drag' || activePolyHandle !== null))) {
+        const cropBusy = isSelecting && (cropStep === 'drag' || activeCropHandle !== null || activeCropEdge !== null || isCropMoving);
+        const polyBusy = isPolyActive && (polyStep === 'drag' || activePolyHandle !== null);
+        if (!cropBusy && !polyBusy) {
             stopAutoScrollLoop();
             return;
         }
@@ -3564,9 +4120,24 @@ function startAutoScrollLoop() {
                     updateLoupe(clampedX, clampedY, activeDragContainer);
                 }
                 updatePolyOverlayUI();
+            } else if (isSelecting && cropStep === 'adjust' && cropDocRect) {
+                if (activeCropHandle !== null) {
+                    const pt = getCropHandleScreenPoint(activeCropHandle, getScrollOffset(activeDragContainer));
+                    updateLoupe(pt.x, pt.y, activeDragContainer);
+                } else if (activeCropEdge !== null) {
+                    const pt = getCropEdgeScreenPoint(activeCropEdge, currentDragX, currentDragY, getScrollOffset(activeDragContainer));
+                    updateLoupe(pt.x, pt.y, activeDragContainer);
+                }
+                updateCropAdjustUI();
             } else {
                 updateSelectionBox();
                 updateLoupe(currentDragX, currentDragY, activeDragContainer);
+                const dragCorner = updateSelectionBox();
+                if (dragCorner) {
+                    updateLoupe(dragCorner.cornerX, dragCorner.cornerY, activeDragContainer);
+                } else {
+                    updateLoupe(currentDragX, currentDragY, activeDragContainer);
+                }
             }
         }
         
@@ -3695,6 +4266,16 @@ document.getElementById('btn-crop-capture').onclick = async () => {
         return;
     }
     cleanUpPolyCapture();
+    cropStep = 'drag';
+    cropDocRect = null;
+    activeCropHandle = null;
+    isCropDragging = false;
+    isCropMoving = false;
+    selectionBox.classList.remove('adjusting');
+    selectionBox.style.display = 'none';
+    cropHandles.forEach(h => { if (h) h.style.display = 'none'; });
+    if (btnCropConfirm) btnCropConfirm.style.display = 'none';
+    if (cropRatioToolbar) cropRatioToolbar.style.display = 'flex';
 
     if (isCompareMode) {
         const leftAnchor = calculateCompareAnchor('left');
@@ -3704,7 +4285,7 @@ document.getElementById('btn-crop-capture').onclick = async () => {
         isSelecting = true;
         document.body.classList.add('selecting');
         settingsPanel.classList.remove('show');
-        showToast("마우스로 드래그하여 영역을 선택하세요. (ESC: 취소)", "camera");
+        showToast("비율을 선택하고 드래그하여 영역을 만드세요. (ESC: 취소)", "camera");
 
         animateCompareAnchor(leftAnchor, rightAnchor, 150);
         setTimeout(() => { document.body.classList.remove('selecting-transition'); }, 150);
@@ -3716,7 +4297,7 @@ document.getElementById('btn-crop-capture').onclick = async () => {
     isSelecting = true;
     document.body.classList.add('selecting');
     settingsPanel.classList.remove('show');
-    showToast("마우스로 드래그하여 영역을 선택하세요. (ESC: 취소)", "camera");
+    showToast("비율을 선택하고 드래그하여 영역을 만드세요. (ESC: 취소)", "camera");
 
     animateScrollAnchor(anchor, 150);
     setTimeout(() => { document.body.classList.remove('selecting-transition'); }, 150);
@@ -3732,8 +4313,7 @@ if (btnPolyCapture) {
         }
 
         if (isSelecting) {
-            isSelecting = false;
-            if (selectionBox) selectionBox.style.display = 'none';
+            await endCropCapture(null);
         }
 
         cleanUpPolyCapture();
@@ -3768,6 +4348,9 @@ if (btnPolyCapture) {
 window.addEventListener('mousedown', (e) => {
     // 툴바 내부 클릭 시 캡처 드래그 취소 방지
     if (polyToolbar && (polyToolbar === e.target || polyToolbar.contains(e.target))) {
+        return;
+    }
+    if (cropRatioToolbar && (cropRatioToolbar === e.target || cropRatioToolbar.contains(e.target))) {
         return;
     }
 
@@ -3808,7 +4391,12 @@ window.addEventListener('mousedown', (e) => {
         }
     }
 
-    if (!isSelecting && !(isPolyActive && polyStep === 'drag')) return;
+    if (!(isSelecting && cropStep === 'drag') && !(isPolyActive && polyStep === 'drag')) return;
+    if (e.button !== 0) return;
+
+    if (isSelecting && cropStep === 'drag') {
+        isCropDragging = true;
+    }
     
     // 브라우저의 기본 드래그/선택 동작을 완전히 방지
     e.preventDefault(); 
@@ -3838,9 +4426,114 @@ window.addEventListener('mousedown', (e) => {
     startAutoScrollLoop();
 });
 
+function getCropHandleScreenPoint(handleIdx, scroll) {
+    if (!cropDocRect) return { x: currentDragX, y: currentDragY };
+    const left = cropDocRect.docLeft - scroll.x;
+    const top = cropDocRect.docTop - scroll.y;
+    const right = left + cropDocRect.width;
+    const bottom = top + cropDocRect.height;
+    const pts = [
+        { x: left, y: top },
+        { x: right, y: top },
+        { x: right, y: bottom },
+        { x: left, y: bottom }
+    ];
+    return pts[handleIdx] || { x: currentDragX, y: currentDragY };
+}
+
+function getCropEdgeScreenPoint(edge, fallbackX, fallbackY, scroll) {
+    if (!cropDocRect) return { x: fallbackX, y: fallbackY };
+    const left = cropDocRect.docLeft - scroll.x;
+    const top = cropDocRect.docTop - scroll.y;
+    const right = left + cropDocRect.width;
+    const bottom = top + cropDocRect.height;
+    if (edge === 'left') return { x: left, y: Math.max(top, Math.min(bottom, fallbackY)) };
+    if (edge === 'right') return { x: right, y: Math.max(top, Math.min(bottom, fallbackY)) };
+    if (edge === 'top') return { x: Math.max(left, Math.min(right, fallbackX)), y: top };
+    if (edge === 'bottom') return { x: Math.max(left, Math.min(right, fallbackX)), y: bottom };
+    return { x: fallbackX, y: fallbackY };
+}
+
 window.addEventListener('mousemove', (e) => {
     currentDragX = e.clientX;
     currentDragY = e.clientY;
+    lastCropShiftKey = e.shiftKey;
+
+    // 0. 직사각형 영역 조절 단계 (핸들 리사이즈 / 박스 이동)
+    if (isSelecting && cropStep === 'adjust' && cropDocRect) {
+        const bounds = getImageBounds(activeDragContainer);
+        const scroll = getScrollOffset(activeDragContainer);
+
+        if (activeCropHandle !== null) {
+            const left = cropDocRect.docLeft - scroll.x;
+            const top = cropDocRect.docTop - scroll.y;
+            const right = left + cropDocRect.width;
+            const bottom = top + cropDocRect.height;
+
+            // 반대편 꼭짓점을 고정(anchor)으로 계산
+            const anchors = [
+                { x: right, y: bottom }, // handle 0 (TL) -> anchor BR
+                { x: left, y: bottom },  // handle 1 (TR) -> anchor BL
+                { x: left, y: top },     // handle 2 (BR) -> anchor TL
+                { x: right, y: top }     // handle 3 (BL) -> anchor TR
+            ];
+            const anchor = anchors[activeCropHandle];
+            const clampedX = Math.max(bounds.left, Math.min(bounds.right, e.clientX));
+            const clampedY = Math.max(bounds.top, Math.min(bounds.bottom, e.clientY));
+            const ratio = getActiveCropAspectRatio(e.shiftKey);
+            const resized = constrainRectFromAnchor(anchor.x, anchor.y, clampedX, clampedY, bounds, ratio);
+            if (resized.width >= 10 && resized.height >= 10) {
+                cropDocRect = {
+                    docLeft: resized.left + scroll.x,
+                    docTop: resized.top + scroll.y,
+                    width: resized.width,
+                    height: resized.height
+                };
+                updateCropAdjustUI();
+            }
+            updateLoupe(clampedX, clampedY, activeDragContainer);
+            const handlePt = getCropHandleScreenPoint(activeCropHandle, scroll);
+            updateLoupe(handlePt.x, handlePt.y, activeDragContainer);
+            return;
+        }
+
+        if (activeCropEdge !== null && cropEdgeOrigDocRect) {
+            const clampedX = Math.max(bounds.left, Math.min(bounds.right, e.clientX));
+            const clampedY = Math.max(bounds.top, Math.min(bounds.bottom, e.clientY));
+            const ratio = getActiveCropAspectRatio(e.shiftKey);
+            const resized = resizeFromCropEdge(activeCropEdge, clampedX, clampedY, cropEdgeOrigDocRect, bounds, scroll, ratio);
+            if (resized.width >= 10 && resized.height >= 10) {
+                cropDocRect = {
+                    docLeft: resized.left + scroll.x,
+                    docTop: resized.top + scroll.y,
+                    width: resized.width,
+                    height: resized.height
+                };
+                updateCropAdjustUI();
+            }
+            updateLoupe(clampedX, clampedY, activeDragContainer);
+            const edgePt = getCropEdgeScreenPoint(activeCropEdge, clampedX, clampedY, scroll);
+            updateLoupe(edgePt.x, edgePt.y, activeDragContainer);
+            return;
+        }
+
+        if (isCropMoving && cropMoveOrigDocRect) {
+            const dx = e.clientX - cropMoveStartX;
+            const dy = e.clientY - cropMoveStartY;
+            const origLeft = cropMoveOrigDocRect.docLeft - scroll.x;
+            const origTop = cropMoveOrigDocRect.docTop - scroll.y;
+            const clampedLeft = Math.max(bounds.left, Math.min(bounds.right - cropMoveOrigDocRect.width, origLeft + dx));
+            const clampedTop = Math.max(bounds.top, Math.min(bounds.bottom - cropMoveOrigDocRect.height, origTop + dy));
+            cropDocRect = {
+                docLeft: clampedLeft + scroll.x,
+                docTop: clampedTop + scroll.y,
+                width: cropMoveOrigDocRect.width,
+                height: cropMoveOrigDocRect.height
+            };
+            updateCropAdjustUI();
+            return;
+        }
+    }
 
     // 1. 자유형 조절 모드에서 핸들 드래그 중인 경우
     if (isPolyActive && polyStep === 'adjust' && activePolyHandle !== null) {
@@ -3885,10 +4578,22 @@ window.addEventListener('mousemove', (e) => {
     }
 
     // 2. 영역 지정 캡처 또는 자유형 기본 드래그 단계인 경우
-    if (isSelecting || (isPolyActive && polyStep === 'drag')) {
-        if (e.buttons === 1) {
+    if ((isSelecting && cropStep === 'drag') || (isPolyActive && polyStep === 'drag')) {
+        const overToolbar = (cropRatioToolbar && (cropRatioToolbar === e.target || cropRatioToolbar.contains(e.target))) ||
+                            (polyToolbar && (polyToolbar === e.target || polyToolbar.contains(e.target)));
+        if (overToolbar && !isCropDragging) {
+            hideLoupe();
+            return;
+        }
+        if (e.buttons === 1 && (isCropDragging || (isPolyActive && polyStep === 'drag'))) {
             updateSelectionBox();
             updateLoupe(currentDragX, currentDragY, activeDragContainer);
+            const dragCorner = updateSelectionBox();
+            if (dragCorner) {
+                updateLoupe(dragCorner.cornerX, dragCorner.cornerY, activeDragContainer);
+            } else {
+                updateLoupe(currentDragX, currentDragY, activeDragContainer);
+            }
         } else {
             updateLoupe(currentDragX, currentDragY, activeDragContainer);
         }
@@ -3943,19 +4648,58 @@ window.addEventListener('mouseup', async (e) => {
         return;
     }
 
-    // 3. 직사각형 영역 캡처 완료
+    // 3. 직사각형 영역 캡처 (방식 B: 드래그 완료 후 조절 단계 진입, 조절 중 마우스 떼면 상태 유지)
     if (isSelecting) {
+        if (cropRatioToolbar && (cropRatioToolbar === e.target || cropRatioToolbar.contains(e.target)) && !isCropDragging) {
+            return;
+        }
         stopAutoScrollLoop();
         hideLoupe();
-        const rect = selectionBox.getBoundingClientRect();
-        await endCropCapture(rect);
+
+        if (cropStep === 'adjust') {
+            cropHandles.forEach(h => { if (h) h.classList.remove('dragging'); });
+            activeCropHandle = null;
+            activeCropEdge = null;
+            cropEdgeOrigDocRect = null;
+            isCropMoving = false;
+            cropMoveOrigDocRect = null;
+            body.classList.remove('crop-resizing-ew', 'crop-resizing-ns');
+            return;
+        }
+
+        if (cropStep === 'drag') {
+            if (!isCropDragging) return;
+            isCropDragging = false;
+            const rect = selectionBox.getBoundingClientRect();
+            if (rect && rect.width >= 10 && rect.height >= 10) {
+                if (e.altKey) {
+                    altWheelZoomed = true;
+                    await endCropCapture(rect);
+                    return;
+                }
+                const scroll = getScrollOffset(activeDragContainer);
+                cropDocRect = {
+                    docLeft: rect.left + scroll.x,
+                    docTop: rect.top + scroll.y,
+                    width: rect.width,
+                    height: rect.height
+                };
+                cropStep = 'adjust';
+                updateCropAdjustUI();
+                showToast("영역 위치/크기를 조절한 뒤 Enter를 눌러 캡처하세요.", "camera");
+            } else {
+                await endCropCapture(null);
+            }
+        }
     }
 });
 
 // 스크롤 시 선택 영역 및 자유형 오버레이 실시간 업데이트 (마우스 휠 스크롤 대응)
 window.addEventListener('scroll', () => {
-    if (isSelecting || (isPolyActive && polyStep === 'drag')) {
+    if ((isSelecting && cropStep === 'drag') || (isPolyActive && polyStep === 'drag')) {
         updateSelectionBox();
+    } else if (isSelecting && cropStep === 'adjust') {
+        updateCropAdjustUI();
     } else if (isPolyActive && polyStep === 'adjust') {
         updatePolyOverlayUI();
     }
@@ -3966,6 +4710,27 @@ async function endCropCapture(rect) {
     if (!isSelecting) return;
     stopAutoScrollLoop();
     hideLoupe();
+    cropStep = 'none';
+    cropDocRect = null;
+    activeCropHandle = null;
+    activeCropEdge = null;
+    cropEdgeOrigDocRect = null;
+    isCropDragging = false;
+    isCropMoving = false;
+    body.classList.remove('crop-resizing-ew', 'crop-resizing-ns');
+    selectionBox.style.removeProperty('cursor');
+    cropMoveOrigDocRect = null;
+    selectionBox.classList.remove('adjusting');
+    if (selectionSizeBadge) selectionSizeBadge.style.display = 'none';
+    cropHandles.forEach(h => {
+        if (h) {
+            h.style.display = 'none';
+            h.classList.remove('dragging');
+        }
+    });
+    if (cropRatioToolbar) cropRatioToolbar.style.display = 'none';
+    if (dropdownCropRatio) dropdownCropRatio.classList.remove('open');
+    if (btnCropConfirm) btnCropConfirm.style.display = 'none';
     
     if (isCompareMode) {
         // 비교보기 모드: 이미지 복원 직전 좌/우 화면의 중앙 앵커를 계산합니다.
@@ -4373,11 +5138,7 @@ window.addEventListener('keydown', (e) => {
         if (isPolyActive) {
             cancelPolyCapture();
         } else if (isSelecting) {
-            stopAutoScrollLoop();
-            isSelecting = false;
-            document.body.classList.remove('selecting');
-            if (selectionBox) selectionBox.style.display = 'none';
-            showToast("캡처가 취소되었습니다.", "x");
+            endCropCapture(null);
         }
     }
 });
@@ -4722,6 +5483,42 @@ async function initialize() {
         setScrollSync(true);
         
         await tLog("✅ Initialization completed successfully.");
+
+        // [실행 인자(연결 프로그램 등)로 전달된 파일/폴더 자동 열기]
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.get_launch_open_payload) {
+            try {
+                const payload = await window.pywebview.api.get_launch_open_payload();
+                if (payload && payload.singleResult) {
+                    if (payload.folderResult && payload.otherCount > 0) {
+                        const modal = document.getElementById('launch-choice-modal');
+                        const desc = document.getElementById('launch-choice-desc');
+                        const btnFolder = document.getElementById('btn-launch-folder');
+                        const btnSingle = document.getElementById('btn-launch-single');
+                        if (modal && btnFolder && btnSingle) {
+                            if (desc) {
+                                const fname = payload.targetFile ? `<b>${payload.targetFile}</b> 외 ` : '';
+                                desc.innerHTML = `같은 폴더 내에 ${fname}다른 이미지가 <b>${payload.otherCount}개</b> 더 있습니다.<br>어떻게 여시겠습니까?`;
+                            }
+                            modal.style.display = 'flex';
+                            btnFolder.onclick = () => {
+                                modal.style.display = 'none';
+                                finalizePathAndRender(payload.folderResult, 'left');
+                            };
+                            btnSingle.onclick = () => {
+                                modal.style.display = 'none';
+                                finalizePathAndRender(payload.singleResult, 'left');
+                            };
+                        } else {
+                            finalizePathAndRender(payload.singleResult, 'left');
+                        }
+                    } else {
+                        finalizePathAndRender(payload.singleResult, 'left');
+                    }
+                }
+            } catch (launchErr) {
+                console.error("Launch payload check failed", launchErr);
+            }
+        }
 
         // [업데이트 체크 - BetterDisplay 스타일 인플레이스 업데이터]
         if (window.pywebview && window.pywebview.api) {
