@@ -23,6 +23,7 @@ fi
 dot_clean -m "${APP_BUNDLE}"
 find "${APP_BUNDLE}" -name "._*" -delete
 codesign -s - --force --deep "${APP_BUNDLE}"
+touch "${APP_BUNDLE}"
 
 echo "[3/3] DMG 생성 중..."
 rm -rf "build/dmg_source"

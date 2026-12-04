@@ -61,6 +61,7 @@ func defaultSettings() map[string]any {
 			"captureDir":               "",
 			"captureLoupeEnabled":      true,
 			"captureClipboard":         true,
+			"captureInstant":           false,
 			"seamlessStitchingEnabled": true,
 		},
 		"resume": map[string]any{},

@@ -101,7 +101,8 @@ stylePatch.innerHTML = `
         pointer-events: none !important;
         z-index: 5 !important;
         box-sizing: border-box !important;
-        display: none;
+        display: block;
+        opacity: 0;
     }
 
     .nav-thumb-item {
@@ -109,7 +110,7 @@ stylePatch.innerHTML = `
         flex-shrink: 0 !important;
         height: auto !important;
         margin-bottom: 10px !important;
-        border: 1px solid #333;
+        border: 2px solid #333;
         background: #000;
         display: block !important;
         border-radius: 4px;
@@ -122,6 +123,7 @@ stylePatch.innerHTML = `
         width: 100% !important;
         height: auto !important;
         display: block !important;
+        transform: translateZ(0);
     }
     .thumb-label {
         position: absolute !important;
@@ -421,12 +423,32 @@ stylePatch.innerHTML = `
         box-shadow: 0 10px 30px var(--panel-shadow) !important;
         border-radius: 12px !important;
         padding: 16px 20px !important;
-        width: 240px !important;
+        width: 282px !important;
+        box-sizing: border-box !important;
+        max-height: calc(100vh - 96px) !important;
+        overflow: hidden !important;
+        flex-direction: column !important;
         color: var(--panel-text) !important;
         position: fixed; top: 80px; left: 20px; z-index: 199; display: none;
         transition: background-color 0.3s, color 0.3s, border-color 0.3s;
     }
-    #settings-panel.show { display: block; }
+    #settings-panel.show { display: flex !important; }
+    .settings-scroll-body {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        max-height: calc(100vh - 164px) !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        scrollbar-width: none !important;
+        -ms-overflow-style: none !important;
+    }
+    .settings-scroll-body::-webkit-scrollbar {
+        display: none !important;
+    }
+    .settings-scroll-body.scrolled {
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
+        mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
+    }
     .panel-header, .group-title {
         color: var(--panel-group-label) !important;
         font-size: 13px !important;
@@ -1070,7 +1092,7 @@ function updateMinimapViewportIndicator() {
     if (!hasImages || !isMinimapEnabled || pages.length === 0 || thumbs.length === 0 || pages.length !== thumbs.length) {
         thumbs.forEach(thumb => {
             const overlay = thumb.querySelector('.thumb-viewport-overlay');
-            if (overlay) overlay.style.display = 'none';
+            if (overlay) overlay.style.opacity = '0';
         });
         return;
     }
@@ -1173,9 +1195,9 @@ function updateMinimapViewportIndicator() {
 
             overlay.style.top = `${topPercent}%`;
             overlay.style.height = `${heightPercent}%`;
-            overlay.style.display = 'block';
+            overlay.style.opacity = '1';
         } else {
-            overlay.style.display = 'none';
+            overlay.style.opacity = '0';
         }
     }
 }
@@ -1329,6 +1351,13 @@ async function loadSettings() {
     const toggleCaptureClipboardEl = document.getElementById('toggle-capture-clipboard');
     if (toggleCaptureClipboardEl) {
         toggleCaptureClipboardEl.checked = isCaptureClipboardEnabled;
+    }
+
+    // 13. 드래그 후 바로 캡처 설정
+    isCaptureInstantEnabled = app.captureInstant === true;
+    const toggleCaptureInstantEl = document.getElementById('toggle-capture-instant');
+    if (toggleCaptureInstantEl) {
+        toggleCaptureInstantEl.checked = isCaptureInstantEnabled;
     }
 
     // 초기 설정 로드 완료 후 트랜지션 다시 활성화 (시작 시 스르륵 전환 깜빡임 방지)
@@ -2088,14 +2117,36 @@ if (container) {
     }, { passive: true });
 }
 
+const settingsScrollBody = document.getElementById('settings-scroll-body');
+function syncSettingsScrollHeight() {
+    if (!settingsPanel || !settingsScrollBody) return;
+    const panelTop = settingsPanel.getBoundingClientRect().top || 80;
+    const titleEl = settingsPanel.querySelector('.panel-title');
+    const titleH = titleEl ? titleEl.offsetHeight + 12 : 36;
+    const maxBodyH = Math.max(140, window.innerHeight - panelTop - 16 - 32 - titleH);
+    settingsScrollBody.style.setProperty('max-height', `${maxBodyH}px`, 'important');
+}
 menuBtn.onclick = () => {
     tLog("⚙️ 메뉴 버튼 클릭됨");
     settingsPanel.classList.toggle('show');
+    if (settingsPanel.classList.contains('show')) {
+        syncSettingsScrollHeight();
+    }
 };
+window.addEventListener('resize', () => {
+    if (settingsPanel && settingsPanel.classList.contains('show')) {
+        syncSettingsScrollHeight();
+    }
+});
+if (settingsScrollBody) {
+    settingsScrollBody.addEventListener('scroll', () => {
+        settingsScrollBody.classList.toggle('scrolled', settingsScrollBody.scrollTop > 2);
+    }, { passive: true });
+}
 window.onclick = (e) => { if (!settingsPanel.contains(e.target) && !menuBtn.contains(e.target)) settingsPanel.classList.remove('show'); };
 
 const observer = new IntersectionObserver((entries) => {
-    if (isSeamlessStitchingEnabled && body.classList.contains('spacing-collapsed')) return;
+    if (isMinimapEnabled || (isSeamlessStitchingEnabled && body.classList.contains('spacing-collapsed'))) return;
     entries.forEach(e => {
         if (e.isIntersecting) {
             const idx = parseInt(e.target.dataset.fileIndex);
@@ -2767,6 +2818,17 @@ if (toggleCaptureClipboard) {
     });
 }
 
+// 드래그 후 바로 캡처 On/Off 이벤트
+const toggleCaptureInstant = document.getElementById('toggle-capture-instant');
+if (toggleCaptureInstant) {
+    toggleCaptureInstant.addEventListener('change', (e) => {
+        isCaptureInstantEnabled = e.target.checked;
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_settings({ app: { captureInstant: isCaptureInstantEnabled } });
+        }
+    });
+}
+
 // 단축키 로직 수정 (기존 window.onkeydown을 찾아서 내용을 추가하세요)
 const originalOnKeyDown = window.onkeydown;
 window.onkeydown = (e) => {
@@ -3150,6 +3212,24 @@ window.addEventListener('wheel', (e) => {
         }
     }
 
+    // 마우스가 설정 패널(#settings-panel) 영역 내에 위치할 때 패널 내부 스크롤 처리
+    if (settingsPanel && settingsPanel.classList.contains('show')) {
+        const panelRect = settingsPanel.getBoundingClientRect();
+        if (
+            e.clientX >= panelRect.left &&
+            e.clientX <= panelRect.right &&
+            e.clientY >= panelRect.top &&
+            e.clientY <= panelRect.bottom
+        ) {
+            e.preventDefault();
+            syncSettingsScrollHeight();
+            if (settingsScrollBody) {
+                settingsScrollBody.scrollTop += e.deltaY;
+            }
+            return;
+        }
+    }
+
     // 비교보기 모드 시 마우스 위치에 따른 스플릿 창 스크롤 처리
     if (isCompareMode) {
         e.preventDefault();
@@ -3305,6 +3385,7 @@ let activePolyHandle = null;
 
 // [클립보드 및 원형 돋보기(스코프) 상태 변수]
 let isCaptureClipboardEnabled = true;
+let isCaptureInstantEnabled = false;
 let isCaptureLoupeEnabled = true;
 
 async function copyDataUrlToClipboard(dataUrl) {
@@ -4672,8 +4753,8 @@ window.addEventListener('mouseup', async (e) => {
             isCropDragging = false;
             const rect = selectionBox.getBoundingClientRect();
             if (rect && rect.width >= 10 && rect.height >= 10) {
-                if (e.altKey) {
-                    altWheelZoomed = true;
+                if (isCaptureInstantEnabled || e.altKey) {
+                    if (e.altKey) altWheelZoomed = true;
                     await endCropCapture(rect);
                     return;
                 }
