@@ -38,7 +38,7 @@ stylePatch.innerHTML = `
     #nav-sidebar::-webkit-scrollbar {
         display: none !important; /* Chrome, Safari, WebView2 */
     }
-    #nav-trigger { position: fixed; top: 0; right: 0; bottom: 0; width: 20px; z-index: 300; display: none; }
+    #nav-trigger { position: fixed; top: 0; right: 0; bottom: 0; width: 35px; z-index: 300; display: none; }
     #nav-trigger:hover ~ #nav-sidebar, #nav-sidebar:hover { transform: translateX(0); }
 
     /* 미니맵 고정 상태 레이아웃 */
@@ -540,6 +540,9 @@ stylePatch.innerHTML = `
     #settings-panel label.toggle-row[style*="border-bottom:none"] {
         border-bottom: none !important;
     }
+    #settings-panel #two-page-mode-row {
+        padding-left: 12px !important;
+    }
     #settings-panel .toggle-text {
         font-size: 14px !important;
         font-weight: 500 !important;
@@ -575,7 +578,7 @@ stylePatch.innerHTML = `
     }
 
     /* 6-1. Alt+휠 자유 확대/축소 레이아웃 및 배율 HUD 팝업 */
-    body:not(.compare-mode).view-mode-fit.zoom-free #viewer-container {
+    body:not(.compare-mode):not(.horizontal-mode):not(.two-page-mode).view-mode-fit.zoom-free #viewer-container {
         width: var(--container-width) !important;
         max-width: none !important;
         min-width: 0 !important;
@@ -713,6 +716,13 @@ stylePatch.innerHTML = `
         transform: translateX(100%) !important;
         pointer-events: none !important;
     }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).selecting:not(.minimap-pinned) {
+        padding-bottom: 0 !important;
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).selecting:not(.minimap-pinned) #nav-sidebar {
+        transform: translateY(100%) !important;
+        pointer-events: none !important;
+    }
     body.selecting.minimap-pinned #nav-sidebar {
         pointer-events: none !important; /* 캡처 드래그 중 오동작 방지 */
     }
@@ -721,6 +731,65 @@ stylePatch.innerHTML = `
     body:not(.compare-mode).selecting #viewer-container {
         max-width: calc(var(--container-width) - 60px) !important;
         width: calc(100% - 60px) !important;
+    }
+
+    /* 9. 가로 계열 보기 모드(가로 보기 / 두쪽 보기) 하단 미니맵 배치 */
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #nav-trigger {
+        top: auto !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        height: 35px !important;
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #nav-sidebar {
+        top: auto !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        height: 100px !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        padding: 8px 12px !important;
+        border-left: none !important;
+        border-top: 1px solid var(--sidebar-border) !important;
+        transform: translateY(100%);
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #nav-trigger:hover ~ #nav-sidebar,
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #nav-sidebar:hover {
+        transform: translateY(0) !important;
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned {
+        padding-right: 0 !important;
+        padding-bottom: 0 !important;
+        overflow: hidden !important;
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned #nav-sidebar {
+        transform: translateY(0) !important;
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned.has-images #viewer-container {
+        height: calc(100vh - 100px) !important;
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #btn-pin-minimap {
+        left: 0 !important;
+        top: auto !important;
+        align-self: center !important;
+        margin-bottom: 0 !important;
+        margin-right: 8px !important;
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) .nav-thumb-item {
+        height: 80px !important;
+        width: auto !important;
+        margin-bottom: 0 !important;
+        margin-right: 6px !important;
+    }
+    body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) .nav-thumb-item img {
+        height: 100% !important;
+        width: auto !important;
+        object-fit: contain !important;
     }
 
     /* 2) 비교 모드: 50/50 분할 레이아웃 유지를 위해 좌/우 각 컨테이너 내부 이미지 표시 영역(.webtoon-page)과 캔버스 배경이 함께 60px 축소 */
@@ -975,6 +1044,10 @@ const accelFactor = 0.7;
 // ============================================================
 
 
+function isBottomMinimapMode() {
+    return (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) && !isCompareMode;
+}
+
 // 미니맵 가시성을 업데이트하는 함수 (최종 수정 버전)
 function updateMinimapUI(enabled) {
     const trigger = document.getElementById('nav-trigger');
@@ -1063,9 +1136,14 @@ function updateMinimapUI(enabled) {
         // 미니맵 활성화 시 인디케이터 즉시 업데이트
         setTimeout(updateMinimapViewportIndicator, 50);
     } else {
-        // 미니맵 미사용 시: 트리거를 숨기고, 사이드바를 강제로 화면 밖(100%)으로 밀어냅니다.
+        // 미니맵 미사용 시: 트리거를 숨기고, 사이드바를 강제로 화면 밖으로 밀어냅니다.
         if (trigger) trigger.style.setProperty('display', 'none', 'important');
-        if (sidebar) sidebar.style.setProperty('transform', 'translateX(100%)', 'important');
+        if (sidebar) {
+            const hideTransform = isBottomMinimapMode()
+                ? 'translateY(100%)'
+                : 'translateX(100%)';
+            sidebar.style.setProperty('transform', hideTransform, 'important');
+        }
         
         // 고정 클래스 제거
         body.classList.remove('minimap-pinned');
@@ -1103,24 +1181,17 @@ function updateMinimapViewportIndicator() {
         const spreads = computeTwoPageSpreads(pages.length);
         const spreadIdx = Math.max(0, Math.min(spreads.length - 1, Math.round(mainContainer.scrollLeft / mainContainer.clientWidth)));
         const activePair = spreads[spreadIdx] || [0];
+        const pairChanged = activePair.some(i => thumbs[i] && !thumbs[i].classList.contains('active'));
         thumbs.forEach((thumb, idx) => {
-            if (idx === activePair[0]) {
-                if (!thumb.classList.contains('active')) {
-                    thumbs.forEach(t => t.classList.remove('active'));
-                    thumb.classList.add('active');
-                    currentActiveThumb = thumb;
-                    if (isMinimapPageScrollEnabled && !isHoveringSidebar) {
-                        snapMinimapToActiveThumb(thumb);
-                    }
-                }
-            }
+            const isActive = activePair.includes(idx);
+            thumb.classList.toggle('active', isActive);
             let overlay = thumb.querySelector('.thumb-viewport-overlay');
             if (!overlay) {
                 overlay = document.createElement('div');
                 overlay.className = 'thumb-viewport-overlay';
                 thumb.appendChild(overlay);
             }
-            if (activePair.includes(idx)) {
+            if (isActive) {
                 overlay.style.top = '0%';
                 overlay.style.height = '100%';
                 overlay.style.opacity = '1';
@@ -1128,6 +1199,15 @@ function updateMinimapViewportIndicator() {
                 overlay.style.opacity = '0';
             }
         });
+        currentActiveThumb = thumbs[activePair[0]] || null;
+        if (pairChanged && isMinimapPageScrollEnabled && !isHoveringSidebar) {
+            if (activePair.length === 2 && thumbs[activePair[1]]) {
+                snapMinimapToActiveThumb(thumbs[activePair[1]]);
+            }
+            if (thumbs[activePair[0]]) {
+                snapMinimapToActiveThumb(thumbs[activePair[0]]);
+            }
+        }
         if (activePair.length === 2) {
             pageIndicator.textContent = `${activePair[0] + 1}-${activePair[1] + 1} / ${totalFiles}`;
         } else {
@@ -1335,7 +1415,7 @@ async function loadSettings() {
     const savedWidthScale = app.widthScale || '100';
     savedFitWidthScale = parseInt(savedWidthScale, 10) || 100;
     currentFitZoomPercent = savedFitWidthScale;
-    document.documentElement.style.setProperty('--container-width', `${690 * (savedFitWidthScale/100)}px`);
+    syncFitZoomState(savedFitWidthScale);
     const widthSlider = document.getElementById('width-slider');
     if (widthSlider) widthSlider.value = savedWidthScale;
     const widthValue = document.getElementById('width-value');
@@ -1440,7 +1520,7 @@ async function loadSettings() {
     body.classList.toggle('two-page-mode', isTwoPageMode);
     const toggleHorizontalEl = document.getElementById('toggle-horizontal');
     if (toggleHorizontalEl) {
-        toggleHorizontalEl.checked = isHorizontalMode;
+        toggleHorizontalEl.checked = isHorizontalMode || isTwoPageMode;
     }
     updateTwoPageOptionsUI();
     applyTwoPageSpreadLayout();
@@ -2249,7 +2329,27 @@ function snapMinimapToActiveThumb(thumb) {
     if (!thumb || !isMinimapPageScrollEnabled) return;
     const sidebar = document.getElementById('nav-sidebar');
     if (!sidebar) return;
-    
+
+    if (isBottomMinimapMode()) {
+        const thumbLeft = thumb.offsetLeft;
+        const thumbRight = thumbLeft + thumb.offsetWidth;
+        const viewLeft = sidebar.scrollLeft;
+        const viewRight = viewLeft + sidebar.clientWidth;
+
+        if (thumbRight > viewRight) {
+            sidebar.scrollTo({
+                left: Math.max(0, thumbLeft - 10),
+                behavior: 'auto'
+            });
+        } else if (thumbLeft < viewLeft) {
+            sidebar.scrollTo({
+                left: Math.max(0, thumbRight - sidebar.clientWidth + 10),
+                behavior: 'auto'
+            });
+        }
+        return;
+    }
+
     const thumbTop = thumb.offsetTop;
     const thumbBottom = thumbTop + thumb.offsetHeight;
     const viewTop = sidebar.scrollTop;
@@ -2607,6 +2707,31 @@ function showZoomHud(percent, modeLabel) {
     }, 1100);
 }
 
+function applyHorizontalFitZoomToImage(img) {
+    if (!img) return;
+    const isHorizOrTwo = (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) && !isCompareMode;
+    if (!body.classList.contains('view-mode-original') && isHorizOrTwo && currentFitZoomPercent !== 100 && img.naturalWidth > 0 && img.naturalHeight > 0) {
+        const page = img.closest('.webtoon-page');
+        const availW = page ? page.clientWidth : window.innerWidth;
+        const availH = page ? page.clientHeight : window.innerHeight;
+        if (availW > 0 && availH > 0) {
+            const fitRatio = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
+            const targetWidth = Math.max(1, Math.round(img.naturalWidth * fitRatio * (currentFitZoomPercent / 100)));
+            img.style.setProperty('width', `${targetWidth}px`, 'important');
+            return;
+        }
+    }
+    if (!body.classList.contains('view-mode-original')) {
+        img.style.removeProperty('width');
+    }
+}
+
+function syncFitZoomState(percent) {
+    document.documentElement.style.setProperty('--container-width', `${Math.round(690 * (percent / 100))}px`);
+    body.classList.toggle('horizontal-fit-zoomed', percent !== 100);
+    document.querySelectorAll('.viewer-image').forEach(applyHorizontalFitZoomToImage);
+}
+
 function applyOriginalZoomToImage(img) {
     if (!img) return;
     if (body.classList.contains('view-mode-original') && currentOriginalZoomPercent !== 100 && img.naturalWidth > 0) {
@@ -2627,8 +2752,9 @@ function captureHorizontalScrollRatios() {
             rightRatio: rightMax > 0 ? containerRight.scrollLeft / rightMax : 0.5
         };
     }
-    const maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
-    const curX = window.pageXOffset || document.documentElement.scrollLeft || 0;
+    const scroller = document.scrollingElement || document.documentElement;
+    const maxX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    const curX = scroller.scrollLeft || 0;
     return {
         mode: 'single',
         ratio: maxX > 0 ? curX / maxX : 0.5
@@ -2647,17 +2773,56 @@ function restoreHorizontalScrollRatios(state) {
             containerRight.scrollLeft = rightMax * state.rightRatio;
         }
     } else {
-        const maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
-        const curY = window.pageYOffset || document.documentElement.scrollTop || 0;
-        window.scrollTo(maxX * state.ratio, curY);
+        const scroller = document.scrollingElement || document.documentElement;
+        const maxX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+        scroller.scrollLeft = maxX * state.ratio;
     }
 }
 
-function applyWheelZoom(nextPercent, showHud = true) {
+function findZoomTargetImage(clientX, clientY) {
+    const hit = document.elementFromPoint(clientX, clientY);
+    if (hit) {
+        const direct = hit.closest ? hit.closest('.viewer-image') : null;
+        if (direct && direct.offsetWidth > 0) return direct;
+        const page = hit.closest ? hit.closest('.webtoon-page') : null;
+        const pageImg = page ? page.querySelector('.viewer-image') : null;
+        if (pageImg && pageImg.offsetWidth > 0) return pageImg;
+    }
+    let bestImg = null;
+    let bestDist = Infinity;
+    document.querySelectorAll('.viewer-image').forEach(img => {
+        const r = img.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const dist = clientY < r.top ? r.top - clientY : (clientY > r.bottom ? clientY - r.bottom : 0);
+        if (dist < bestDist) {
+            bestDist = dist;
+            bestImg = img;
+        }
+    });
+    return bestImg;
+}
+
+function applyWheelZoom(nextPercent, showHud = true, clientX = null, clientY = null) {
     const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(nextPercent)));
-    const savedAnchor = getGlobalScrollAnchor();
-    const savedHScroll = captureHorizontalScrollRatios();
     const isOriginal = body.classList.contains('view-mode-original');
+    const oldZoom = isOriginal ? currentOriginalZoomPercent : currentFitZoomPercent;
+    const hasCursor = typeof clientX === 'number' && typeof clientY === 'number';
+    const savedAnchor = hasCursor ? null : getGlobalScrollAnchor();
+    const savedHScroll = hasCursor ? null : captureHorizontalScrollRatios();
+
+    let cursorImg = null;
+    let cursorRelX = 0.5;
+    let cursorRelY = 0.5;
+    if (hasCursor && !(isTwoPageMode && !isCompareMode)) {
+        cursorImg = findZoomTargetImage(clientX, clientY);
+        if (cursorImg) {
+            const r = cursorImg.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) {
+                cursorRelX = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+                cursorRelY = Math.max(0, Math.min(1, (clientY - r.top) / r.height));
+            }
+        }
+    }
 
     if (isOriginal) {
         currentOriginalZoomPercent = clamped;
@@ -2666,7 +2831,7 @@ function applyWheelZoom(nextPercent, showHud = true) {
     } else {
         currentFitZoomPercent = clamped;
         body.classList.add('zoom-free');
-        document.documentElement.style.setProperty('--container-width', `${Math.round(690 * (clamped / 100))}px`);
+        syncFitZoomState(clamped);
 
         const widthVal = document.getElementById('width-value');
         if (widthVal) widthVal.textContent = `${clamped}%`;
@@ -2675,8 +2840,47 @@ function applyWheelZoom(nextPercent, showHud = true) {
     }
 
     body.offsetHeight;
-    restoreGlobalScrollAnchor(savedAnchor);
-    restoreHorizontalScrollRatios(savedHScroll);
+
+    if (hasCursor && isTwoPageMode && !isCompareMode && container) {
+        if (clamped <= 100) {
+            resetTwoPagePan();
+        } else if (oldZoom > 0) {
+            const rect = container.getBoundingClientRect();
+            const dx = clientX - (rect.left + rect.width / 2);
+            const dy = clientY - (rect.top + rect.height / 2);
+            const ratio = clamped / oldZoom;
+            twoPagePanX = dx - (dx - twoPagePanX) * ratio;
+            twoPagePanY = dy - (dy - twoPagePanY) * ratio;
+            applyTwoPagePanTransform();
+        }
+    } else if (hasCursor && cursorImg) {
+        const nr = cursorImg.getBoundingClientRect();
+        const deltaX = (nr.left + cursorRelX * nr.width) - clientX;
+        const deltaY = (nr.top + cursorRelY * nr.height) - clientY;
+        if (isHorizontalMode && !isCompareMode) {
+            const page = cursorImg.closest('.webtoon-page');
+            if (page) {
+                page.scrollLeft += deltaX;
+                page.scrollTop += deltaY;
+            }
+        } else if (isCompareMode) {
+            const rightPane = containerRight && containerRight.contains(cursorImg) ? containerRight : container;
+            if (rightPane) {
+                rightPane.scrollLeft += deltaX;
+                rightPane.scrollTop += deltaY;
+            }
+        } else {
+            const scroller = document.scrollingElement || document.documentElement;
+            scroller.scrollLeft += deltaX;
+            scroller.scrollTop += deltaY;
+        }
+        syncTwoPagePanState();
+    } else {
+        restoreGlobalScrollAnchor(savedAnchor);
+        restoreHorizontalScrollRatios(savedHScroll);
+        syncTwoPagePanState();
+    }
+
     updateMinimapViewportIndicator();
 
     if (showHud) {
@@ -2697,7 +2901,7 @@ function resetZoomToDefault() {
     } else {
         body.classList.remove('zoom-free');
         currentFitZoomPercent = 100;
-        document.documentElement.style.setProperty('--container-width', '690px');
+        syncFitZoomState(100);
         const widthVal = document.getElementById('width-value');
         if (widthVal) widthVal.textContent = '100%';
         const widthSlider = document.getElementById('width-slider');
@@ -2707,6 +2911,7 @@ function resetZoomToDefault() {
     body.offsetHeight;
     restoreGlobalScrollAnchor(savedAnchor);
     restoreHorizontalScrollRatios(savedHScroll);
+    resetTwoPagePan();
     updateMinimapViewportIndicator();
     showZoomHud(100, isOriginal ? '원본 크기' : '화면 크기');
 }
@@ -2736,11 +2941,113 @@ window.addEventListener('dblclick', (e) => {
 // ============================================================
 let isHandPanning = false;
 let handPanTargetPane = null;
+let handPanSpreadPages = [];
+let handPanSpreadStartTops = [];
 let handPanStartX = 0;
 let handPanStartY = 0;
 let handPanStartScrollX = 0;
 let handPanStartScrollY = 0;
 let altWheelZoomed = false;
+let twoPagePanX = 0;
+let twoPagePanY = 0;
+let twoPagePanStartX = 0;
+let twoPagePanStartY = 0;
+
+function isTwoPagePanActive() {
+    if (!isTwoPageMode || isCompareMode || !body.classList.contains('has-images')) return false;
+    const zoomPercent = body.classList.contains('view-mode-original')
+        ? currentOriginalZoomPercent
+        : currentFitZoomPercent;
+    return zoomPercent > 100;
+}
+
+function getActiveTwoPageSpreadIndices() {
+    if (!container || container.clientWidth <= 0) return [];
+    const pages = container.querySelectorAll('.webtoon-page');
+    const spreads = computeTwoPageSpreads(pages.length);
+    const spreadIdx = Math.max(0, Math.min(spreads.length - 1, Math.round(container.scrollLeft / container.clientWidth)));
+    return spreads[spreadIdx] || [];
+}
+
+function applyTwoPagePanTransform() {
+    if (!container) return;
+    const pages = Array.from(container.querySelectorAll('.webtoon-page'));
+    const active = isTwoPagePanActive();
+    body.classList.toggle('two-page-pan-active', active);
+
+    if (!active) {
+        pages.forEach(p => {
+            p.classList.remove('spread-pan-visible');
+            const img = p.querySelector('.viewer-image');
+            if (img) img.style.removeProperty('transform');
+        });
+        return;
+    }
+
+    const activePair = getActiveTwoPageSpreadIndices();
+    const containerW = container.clientWidth;
+    const containerH = container.clientHeight;
+    let minPanX = 0, maxPanX = 0, maxPanY = 0;
+
+    if (activePair.length === 1) {
+        const img = pages[activePair[0]] ? pages[activePair[0]].querySelector('.viewer-image') : null;
+        if (img) {
+            const w = img.getBoundingClientRect().width;
+            const h = img.getBoundingClientRect().height;
+            maxPanX = Math.max(0, (w - containerW) / 2);
+            minPanX = -maxPanX;
+            maxPanY = Math.max(0, (h - containerH) / 2);
+        }
+    } else if (activePair.length === 2) {
+        let leftPage = pages[activePair[0]];
+        let rightPage = pages[activePair[1]];
+        if (leftPage && leftPage.dataset.spreadPos === 'right') {
+            [leftPage, rightPage] = [rightPage, leftPage];
+        }
+        const leftImg = leftPage ? leftPage.querySelector('.viewer-image') : null;
+        const rightImg = rightPage ? rightPage.querySelector('.viewer-image') : null;
+        const leftW = leftImg ? leftImg.getBoundingClientRect().width : 0;
+        const rightW = rightImg ? rightImg.getBoundingClientRect().width : 0;
+        const leftH = leftImg ? leftImg.getBoundingClientRect().height : 0;
+        const rightH = rightImg ? rightImg.getBoundingClientRect().height : 0;
+        maxPanX = Math.max(0, leftW - containerW / 2);
+        minPanX = -Math.max(0, rightW - containerW / 2);
+        maxPanY = Math.max(0, (Math.max(leftH, rightH) - containerH) / 2);
+    }
+
+    twoPagePanX = Math.max(minPanX, Math.min(maxPanX, twoPagePanX));
+    twoPagePanY = Math.max(-maxPanY, Math.min(maxPanY, twoPagePanY));
+
+    pages.forEach((p, idx) => {
+        const isVis = activePair.includes(idx);
+        p.classList.toggle('spread-pan-visible', isVis);
+        if (isVis) {
+            if (p.scrollTop !== 0) p.scrollTop = 0;
+            if (p.scrollLeft !== 0) p.scrollLeft = 0;
+        }
+        const img = p.querySelector('.viewer-image');
+        if (!img) return;
+        if (isVis) {
+            img.style.setProperty('transform', `translate(${twoPagePanX}px, ${twoPagePanY}px)`, 'important');
+        } else {
+            img.style.removeProperty('transform');
+        }
+    });
+}
+
+function syncTwoPagePanState() {
+    if (!isTwoPagePanActive()) {
+        twoPagePanX = 0;
+        twoPagePanY = 0;
+    }
+    applyTwoPagePanTransform();
+}
+
+function resetTwoPagePan() {
+    twoPagePanX = 0;
+    twoPagePanY = 0;
+    applyTwoPagePanTransform();
+}
 
 window.addEventListener('keyup', (e) => {
     if (e.key === 'Alt' && altWheelZoomed) {
@@ -2754,6 +3061,8 @@ function stopHandPanning() {
     if (!isHandPanning) return;
     isHandPanning = false;
     handPanTargetPane = null;
+    handPanSpreadPages = [];
+    handPanSpreadStartTops = [];
     body.classList.remove('hand-panning');
 }
 
@@ -2779,12 +3088,37 @@ window.addEventListener('mousedown', (e) => {
     if (isCompareMode) {
         const rightEl = containerRight && (containerRight === e.target || containerRight.contains(e.target));
         handPanTargetPane = rightEl ? containerRight : container;
+        handPanSpreadPages = [];
+        handPanSpreadStartTops = [];
         handPanStartScrollX = handPanTargetPane ? handPanTargetPane.scrollLeft : 0;
         handPanStartScrollY = handPanTargetPane ? handPanTargetPane.scrollTop : 0;
+    } else if (isTwoPagePanActive()) {
+        handPanTargetPane = null;
+        handPanSpreadPages = [];
+        handPanSpreadStartTops = [];
+        twoPagePanStartX = twoPagePanX;
+        twoPagePanStartY = twoPagePanY;
+    } else if ((isHorizontalMode || isTwoPageMode) && container) {
+        const hoveredPage = e.target && e.target.closest ? e.target.closest('.webtoon-page') : null;
+        handPanTargetPane = hoveredPage;
+        handPanStartScrollX = hoveredPage ? hoveredPage.scrollLeft : 0;
+        if (isTwoPageMode && container.clientWidth > 0) {
+            const pages = Array.from(container.querySelectorAll('.webtoon-page'));
+            const spreads = computeTwoPageSpreads(pages.length);
+            const spreadIdx = Math.max(0, Math.min(spreads.length - 1, Math.round(container.scrollLeft / container.clientWidth)));
+            const activePair = spreads[spreadIdx] || [];
+            handPanSpreadPages = activePair.map(idx => pages[idx]).filter(Boolean);
+        } else {
+            handPanSpreadPages = hoveredPage ? [hoveredPage] : [];
+        }
+        handPanSpreadStartTops = handPanSpreadPages.map(p => p.scrollTop);
     } else {
         handPanTargetPane = null;
-        handPanStartScrollX = window.pageXOffset || document.documentElement.scrollLeft || 0;
-        handPanStartScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+        handPanSpreadPages = [];
+        handPanSpreadStartTops = [];
+        const scroller = document.scrollingElement || document.documentElement;
+        handPanStartScrollX = scroller.scrollLeft || 0;
+        handPanStartScrollY = scroller.scrollTop || 0;
     }
 
     body.classList.add('hand-panning');
@@ -2803,8 +3137,21 @@ window.addEventListener('mousemove', (e) => {
     if (isCompareMode && handPanTargetPane) {
         handPanTargetPane.scrollLeft = handPanStartScrollX - dx;
         handPanTargetPane.scrollTop = handPanStartScrollY - dy;
+    } else if (isTwoPagePanActive()) {
+        twoPagePanX = twoPagePanStartX + dx;
+        twoPagePanY = twoPagePanStartY + dy;
+        applyTwoPagePanTransform();
+    } else if ((isHorizontalMode || isTwoPageMode) && !isCompareMode) {
+        if (handPanTargetPane) {
+            handPanTargetPane.scrollLeft = handPanStartScrollX - dx;
+        }
+        handPanSpreadPages.forEach((p, i) => {
+            p.scrollTop = handPanSpreadStartTops[i] - dy;
+        });
     } else {
-        window.scrollTo(handPanStartScrollX - dx, handPanStartScrollY - dy);
+        const scroller = document.scrollingElement || document.documentElement;
+        scroller.scrollLeft = handPanStartScrollX - dx;
+        scroller.scrollTop = handPanStartScrollY - dy;
     }
 });
 
@@ -2830,7 +3177,7 @@ document.getElementById('width-slider').oninput = (e) => {
     body.classList.remove('zoom-free');
     savedFitWidthScale = parseInt(val, 10) || 100;
     currentFitZoomPercent = savedFitWidthScale;
-    document.documentElement.style.setProperty('--container-width', `${690 * (val/100)}px`);
+    syncFitZoomState(savedFitWidthScale);
     document.getElementById('width-value').textContent = `${val}%`;
     window.pywebview.api.save_settings({ app: { widthScale: val } });
     
@@ -2957,20 +3304,21 @@ if (btnResetCaptureDir) {
     };
 }
 
-// 캡처 설정 아코디언 접기/펼치기 토글 이벤트
-const accordionCaptureHeader = document.getElementById('accordion-capture-header');
-const accordionCaptureContent = document.getElementById('accordion-capture-content');
-if (accordionCaptureHeader && accordionCaptureContent) {
-    accordionCaptureHeader.onclick = (e) => {
+// 아코디언 접기/펼치기 공용 토글 이벤트
+document.querySelectorAll('.accordion-section').forEach((section) => {
+    const header = section.querySelector('.accordion-header');
+    const content = section.querySelector('.accordion-content');
+    if (!header || !content) return;
+    header.onclick = (e) => {
         e.stopPropagation();
-        const isOpen = accordionCaptureContent.style.display !== 'none';
-        accordionCaptureContent.style.display = isOpen ? 'none' : 'block';
-        const icon = accordionCaptureHeader.querySelector('.accordion-icon');
+        const isOpen = content.style.display !== 'none';
+        content.style.display = isOpen ? 'none' : 'block';
+        const icon = header.querySelector('.accordion-icon');
         if (icon) {
             icon.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
         }
     };
-}
+});
 
 // 캡처 정밀 돋보기(스코프) On/Off 이벤트
 const toggleCaptureLoupe = document.getElementById('toggle-capture-loupe');
@@ -3005,6 +3353,21 @@ if (toggleCaptureInstant) {
     });
 }
 
+let _lastEdgeToastAt = 0;
+function stepHorizontalPage(dir) {
+    if (!container) return;
+    const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+    if (dir > 0 && container.scrollLeft >= maxScrollLeft - 2) {
+        const now = Date.now();
+        if (now - _lastEdgeToastAt > 800) {
+            _lastEdgeToastAt = now;
+            showToast("마지막 페이지입니다.", "info");
+        }
+        return;
+    }
+    container.scrollBy({ left: dir * container.clientWidth, behavior: 'smooth' });
+}
+
 // 단축키 로직 수정 (기존 window.onkeydown을 찾아서 내용을 추가하세요)
 const originalOnKeyDown = window.onkeydown;
 window.onkeydown = (e) => {
@@ -3017,12 +3380,16 @@ window.onkeydown = (e) => {
     if ((isHorizontalMode || isTwoPageMode) && !isCompareMode && body.classList.contains('has-images') && !(typeof isSelecting !== 'undefined' && isSelecting) && !(typeof isPolyActive !== 'undefined' && isPolyActive) && container) {
         if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
             e.preventDefault();
-            container.scrollBy({ left: container.clientWidth, behavior: 'smooth' });
+            stepHorizontalPage(1);
             return;
         }
         if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
             e.preventDefault();
-            container.scrollBy({ left: -container.clientWidth, behavior: 'smooth' });
+            stepHorizontalPage(-1);
+            return;
+        }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
             return;
         }
     }
@@ -3374,7 +3741,7 @@ window.addEventListener('wheel', (e) => {
         const basePercent = body.classList.contains('view-mode-original')
             ? currentOriginalZoomPercent
             : currentFitZoomPercent;
-        applyWheelZoom(basePercent + delta, true);
+        applyWheelZoom(basePercent + delta, true, e.clientX, e.clientY);
         return;
     }
 
@@ -3382,8 +3749,12 @@ window.addEventListener('wheel', (e) => {
     const sidebar = document.getElementById('nav-sidebar');
     if (sidebar) {
         const rect = sidebar.getBoundingClientRect();
+        const isBottomMinimap = isBottomMinimapMode();
+        const isMinimapVisible = isBottomMinimap
+            ? rect.top < window.innerHeight
+            : rect.left < window.innerWidth;
         // 미니맵이 화면 안으로 들어와있는 상태이고, 마우스 포인터가 미니맵 영역 내부에 위치하는지 검사
-        if (rect.left < window.innerWidth) {
+        if (isMinimapVisible) {
             const isOverSidebar = (
                 e.clientX >= rect.left &&
                 e.clientX <= rect.right &&
@@ -3393,7 +3764,12 @@ window.addEventListener('wheel', (e) => {
             isHoveringSidebar = isOverSidebar;
             if (isOverSidebar) {
                 e.preventDefault();
-                sidebar.scrollTop += e.deltaY;
+                if (isBottomMinimap) {
+                    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                    sidebar.scrollLeft += delta;
+                } else {
+                    sidebar.scrollTop += e.deltaY;
+                }
                 return;
             }
         } else {
@@ -3447,6 +3823,18 @@ window.addEventListener('wheel', (e) => {
 
     // 가로 보기 / 두쪽 보기 모드 휠 페이지 넘김
     if ((isHorizontalMode || isTwoPageMode) && !isCompareMode && body.classList.contains('has-images') && !(typeof isSelecting !== 'undefined' && isSelecting) && container) {
+        const zoomPercent = body.classList.contains('view-mode-original')
+            ? currentOriginalZoomPercent
+            : currentFitZoomPercent;
+        if (zoomPercent > 100) {
+            if (isTwoPagePanActive()) {
+                e.preventDefault();
+                twoPagePanX -= e.deltaX;
+                twoPagePanY -= e.deltaY;
+                applyTwoPagePanTransform();
+            }
+            return;
+        }
         e.preventDefault();
         const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
         if (Math.abs(delta) < 2) return;
@@ -3454,7 +3842,7 @@ window.addEventListener('wheel', (e) => {
         if (now < _horizontalWheelLockUntil) return;
         _horizontalWheelLockUntil = now + 180;
         const dir = delta > 0 ? 1 : -1;
-        container.scrollBy({ left: dir * container.clientWidth, behavior: 'smooth' });
+        stepHorizontalPage(dir);
         return;
     }
 
@@ -3648,11 +4036,13 @@ function applyTwoPageSpreadLayout() {
 }
 
 function updateTwoPageOptionsUI() {
+    const twoPageRowEl = document.getElementById('two-page-mode-row');
     const toggleTwoPageEl = document.getElementById('toggle-two-page');
     const twoPageOptionsEl = document.getElementById('two-page-options');
     const btnLtr = document.getElementById('btn-two-page-ltr');
     const btnRtl = document.getElementById('btn-two-page-rtl');
     const toggleCoverEl = document.getElementById('toggle-two-page-cover');
+    if (twoPageRowEl) twoPageRowEl.style.setProperty('display', (isHorizontalMode || isTwoPageMode) ? 'flex' : 'none', 'important');
     if (toggleTwoPageEl) toggleTwoPageEl.checked = isTwoPageMode;
     if (twoPageOptionsEl) twoPageOptionsEl.classList.toggle('show', isTwoPageMode);
     if (btnLtr) btnLtr.classList.toggle('active', !isTwoPageRtl);
@@ -3753,17 +4143,84 @@ if (btnClearHistory) {
     });
 }
 
+function getCurrentPageIndex() {
+    if (!container) return 0;
+    const pages = Array.from(container.querySelectorAll('.webtoon-page'));
+    if (pages.length === 0) return 0;
+    if (isTwoPageMode && !isCompareMode && container.clientWidth > 0) {
+        const spreads = computeTwoPageSpreads(pages.length);
+        const spreadIdx = Math.max(0, Math.min(spreads.length - 1, Math.round(container.scrollLeft / container.clientWidth)));
+        return (spreads[spreadIdx] && spreads[spreadIdx][0]) || 0;
+    }
+    if (isHorizontalMode && !isCompareMode && container.clientWidth > 0) {
+        return Math.max(0, Math.min(pages.length - 1, Math.round(container.scrollLeft / container.clientWidth)));
+    }
+    if (isMinimapEnabled && currentActiveThumb && currentActiveThumb.id && currentActiveThumb.id.startsWith('thumb-')) {
+        const idx = parseInt(currentActiveThumb.id.replace('thumb-', ''), 10);
+        if (!Number.isNaN(idx)) return Math.max(0, Math.min(pages.length - 1, idx));
+    }
+    const anchor = calculateRealTimeAnchor();
+    return anchor ? anchor.index : 0;
+}
+
+function scrollToPageIndex(pageIdx) {
+    if (!container) return;
+    const pages = Array.from(container.querySelectorAll('.webtoon-page'));
+    if (pages.length === 0) return;
+    const targetIdx = Math.max(0, Math.min(pages.length - 1, pageIdx || 0));
+
+    if (isTwoPageMode && !isCompareMode && container.clientWidth > 0) {
+        const spreads = computeTwoPageSpreads(pages.length);
+        const sIdx = spreads.findIndex(pair => pair.includes(targetIdx));
+        container.scrollLeft = Math.max(0, sIdx) * container.clientWidth;
+        return;
+    }
+    if (isHorizontalMode && !isCompareMode && container.clientWidth > 0) {
+        container.scrollLeft = targetIdx * container.clientWidth;
+        return;
+    }
+    const page = pages[targetIdx];
+    if (!page) return;
+    const scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+    if (page.style.display === 'none' && page.dataset.stitchOffsetY !== undefined) {
+        let prevVisible = page.previousElementSibling;
+        while (prevVisible && prevVisible.style.display === 'none') {
+            prevVisible = prevVisible.previousElementSibling;
+        }
+        const host = prevVisible || page;
+        const hostRect = host.getBoundingClientRect();
+        const hostTop = hostRect.top + scrollY;
+        const totalChunkH = parseFloat(page.dataset.stitchChunkHeight) || hostRect.height;
+        const offsetY = parseFloat(page.dataset.stitchOffsetY) || 0;
+        const scale = totalChunkH > 0 ? (hostRect.height / totalChunkH) : 1;
+        window.scrollTo(0, Math.max(0, hostTop + offsetY * scale));
+    } else {
+        const pageTop = page.getBoundingClientRect().top + scrollY;
+        window.scrollTo(0, Math.max(0, pageTop));
+    }
+}
+
 const toggleHorizontal = document.getElementById('toggle-horizontal');
 if (toggleHorizontal) {
     toggleHorizontal.addEventListener('change', (e) => {
-        isHorizontalMode = e.target.checked;
-        if (isHorizontalMode && isTwoPageMode) {
+        const savedPageIdx = getCurrentPageIndex();
+        const enabled = e.target.checked;
+        if (enabled) {
+            isHorizontalMode = true;
             isTwoPageMode = false;
-            body.classList.remove('two-page-mode');
-            updateTwoPageOptionsUI();
-            applyTwoPageSpreadLayout();
+        } else {
+            isHorizontalMode = false;
+            isTwoPageMode = false;
         }
         body.classList.toggle('horizontal-mode', isHorizontalMode);
+        body.classList.toggle('two-page-mode', isTwoPageMode);
+        updateTwoPageOptionsUI();
+        applyTwoPageSpreadLayout();
+        syncFitZoomState(currentFitZoomPercent);
+        resetTwoPagePan();
+        updateMinimapUI(isMinimapEnabled);
+        body.offsetHeight;
+        scrollToPageIndex(savedPageIdx);
         if (window.pywebview && window.pywebview.api) {
             window.pywebview.api.save_settings({ app: { horizontalMode: isHorizontalMode, twoPageMode: isTwoPageMode } });
         }
@@ -3774,18 +4231,19 @@ if (toggleHorizontal) {
 const toggleTwoPage = document.getElementById('toggle-two-page');
 if (toggleTwoPage) {
     toggleTwoPage.addEventListener('change', (e) => {
+        const savedPageIdx = getCurrentPageIndex();
         isTwoPageMode = e.target.checked;
-        if (isTwoPageMode && isHorizontalMode) {
-            isHorizontalMode = false;
-            body.classList.remove('horizontal-mode');
-            if (toggleHorizontal) toggleHorizontal.checked = false;
-        }
+        isHorizontalMode = !isTwoPageMode;
+        if (toggleHorizontal) toggleHorizontal.checked = true;
         body.classList.toggle('two-page-mode', isTwoPageMode);
+        body.classList.toggle('horizontal-mode', isHorizontalMode);
         updateTwoPageOptionsUI();
         applyTwoPageSpreadLayout();
-        if (container && isTwoPageMode) {
-            container.scrollLeft = 0;
-        }
+        syncFitZoomState(currentFitZoomPercent);
+        resetTwoPagePan();
+        updateMinimapUI(isMinimapEnabled);
+        body.offsetHeight;
+        scrollToPageIndex(savedPageIdx);
         if (window.pywebview && window.pywebview.api) {
             window.pywebview.api.save_settings({ app: { twoPageMode: isTwoPageMode, horizontalMode: isHorizontalMode } });
         }
@@ -3798,9 +4256,12 @@ const btnTwoPageRtl = document.getElementById('btn-two-page-rtl');
 if (btnTwoPageLtr) {
     btnTwoPageLtr.addEventListener('click', (e) => {
         e.stopPropagation();
+        const savedPageIdx = getCurrentPageIndex();
         isTwoPageRtl = false;
         updateTwoPageOptionsUI();
         applyTwoPageSpreadLayout();
+        body.offsetHeight;
+        scrollToPageIndex(savedPageIdx);
         if (window.pywebview && window.pywebview.api) {
             window.pywebview.api.save_settings({ app: { twoPageRtl: false } });
         }
@@ -3810,9 +4271,12 @@ if (btnTwoPageLtr) {
 if (btnTwoPageRtl) {
     btnTwoPageRtl.addEventListener('click', (e) => {
         e.stopPropagation();
+        const savedPageIdx = getCurrentPageIndex();
         isTwoPageRtl = true;
         updateTwoPageOptionsUI();
         applyTwoPageSpreadLayout();
+        body.offsetHeight;
+        scrollToPageIndex(savedPageIdx);
         if (window.pywebview && window.pywebview.api) {
             window.pywebview.api.save_settings({ app: { twoPageRtl: true } });
         }
