@@ -28,6 +28,7 @@ stylePatch.innerHTML = `
         background: var(--sidebar-bg) !important;
         border-left: 1px solid var(--sidebar-border) !important;
         position: fixed; top: 0; right: 0; width: 100px; z-index: 301;
+        box-sizing: border-box !important;
         transform: translateX(100%); transition: transform 0.3s;
         
         /* 스크롤바 숨기기 (영역 스크롤 기능은 유지) */
@@ -1097,6 +1098,76 @@ function updateMinimapViewportIndicator() {
         return;
     }
 
+    // 두쪽 보기 (출판물) 모드일 때는 container.scrollLeft 기준으로 스프레드 내 1~2페이지 동시 강조
+    if (isTwoPageMode && !isCompareMode && mainContainer.clientWidth > 0) {
+        const spreads = computeTwoPageSpreads(pages.length);
+        const spreadIdx = Math.max(0, Math.min(spreads.length - 1, Math.round(mainContainer.scrollLeft / mainContainer.clientWidth)));
+        const activePair = spreads[spreadIdx] || [0];
+        thumbs.forEach((thumb, idx) => {
+            if (idx === activePair[0]) {
+                if (!thumb.classList.contains('active')) {
+                    thumbs.forEach(t => t.classList.remove('active'));
+                    thumb.classList.add('active');
+                    currentActiveThumb = thumb;
+                    if (isMinimapPageScrollEnabled && !isHoveringSidebar) {
+                        snapMinimapToActiveThumb(thumb);
+                    }
+                }
+            }
+            let overlay = thumb.querySelector('.thumb-viewport-overlay');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.className = 'thumb-viewport-overlay';
+                thumb.appendChild(overlay);
+            }
+            if (activePair.includes(idx)) {
+                overlay.style.top = '0%';
+                overlay.style.height = '100%';
+                overlay.style.opacity = '1';
+            } else {
+                overlay.style.opacity = '0';
+            }
+        });
+        if (activePair.length === 2) {
+            pageIndicator.textContent = `${activePair[0] + 1}-${activePair[1] + 1} / ${totalFiles}`;
+        } else {
+            updatePageIndicator(activePair[0] + 1);
+        }
+        return;
+    }
+
+    // 가로 보기 모드일 때는 container.scrollLeft 기준으로 활성 페이지 및 오버레이 계산
+    if (isHorizontalMode && !isCompareMode && mainContainer.clientWidth > 0) {
+        const activeSliceIdx = Math.max(0, Math.min(pages.length - 1, Math.round(mainContainer.scrollLeft / mainContainer.clientWidth)));
+        thumbs.forEach((thumb, idx) => {
+            if (idx === activeSliceIdx) {
+                if (!thumb.classList.contains('active')) {
+                    thumbs.forEach(t => t.classList.remove('active'));
+                    thumb.classList.add('active');
+                    currentActiveThumb = thumb;
+                    if (isMinimapPageScrollEnabled && !isHoveringSidebar) {
+                        snapMinimapToActiveThumb(thumb);
+                    }
+                }
+            }
+            let overlay = thumb.querySelector('.thumb-viewport-overlay');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.className = 'thumb-viewport-overlay';
+                thumb.appendChild(overlay);
+            }
+            if (idx === activeSliceIdx) {
+                overlay.style.top = '0%';
+                overlay.style.height = '100%';
+                overlay.style.opacity = '1';
+            } else {
+                overlay.style.opacity = '0';
+            }
+        });
+        updatePageIndicator(activeSliceIdx + 1);
+        return;
+    }
+
     const scrollY = window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
     const viewportHeight = window.innerHeight;
     const scrollBottom = scrollY + viewportHeight;
@@ -1360,6 +1431,22 @@ async function loadSettings() {
         toggleCaptureInstantEl.checked = isCaptureInstantEnabled;
     }
 
+    // 14. 가로 보기 모드 및 최근 열어본 파일 목록
+    isTwoPageMode = app.twoPageMode === true;
+    isTwoPageRtl = app.twoPageRtl === true;
+    isTwoPageCover = app.twoPageCover !== false;
+    isHorizontalMode = !isTwoPageMode && app.horizontalMode === true;
+    body.classList.toggle('horizontal-mode', isHorizontalMode);
+    body.classList.toggle('two-page-mode', isTwoPageMode);
+    const toggleHorizontalEl = document.getElementById('toggle-horizontal');
+    if (toggleHorizontalEl) {
+        toggleHorizontalEl.checked = isHorizontalMode;
+    }
+    updateTwoPageOptionsUI();
+    applyTwoPageSpreadLayout();
+    recentHistory = Array.isArray(settings.history) ? settings.history : [];
+    renderRecentHistory();
+
     // 초기 설정 로드 완료 후 트랜지션 다시 활성화 (시작 시 스르륵 전환 깜빡임 방지)
     setTimeout(() => {
         body.classList.remove('no-transition');
@@ -1482,6 +1569,9 @@ function applySeamlessEngineAll() {
 
 // 3. 파이썬에 전달할 순수 경로만 정리하는 함수
 function finalizePathAndRender(result, side = 'left') {
+    if (side === 'left') {
+        addToRecentHistory(result);
+    }
     const { folderPath, files, isZip, zipPath, fullPaths } = result;
 
     let fileObjects;
@@ -1523,6 +1613,7 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
         if (isCompareMode) {
             if (container) container.scrollTop = 0;
         } else {
+            if (container) container.scrollLeft = 0;
             window.scrollTo(0, 0);
         }
     }
@@ -1549,6 +1640,35 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
         loaderBar.style.width = '0%';
     }
     let loadedCount = 0;
+    const loadGenKey = isRight ? '_rightLoadGen' : '_leftLoadGen';
+    window[loadGenKey] = (window[loadGenKey] || 0) + 1;
+    const myLoadGen = window[loadGenKey];
+    const pendingLoads = [];
+
+    function markImageSettled() {
+        if (window[loadGenKey] !== myLoadGen) return;
+        loadedCount++;
+        if (loaderBar) {
+            const percent = Math.min(100, (loadedCount / countTarget) * 100);
+            loaderBar.style.width = percent + '%';
+            if (loadedCount >= countTarget) {
+                applySeamlessEngine(vContainer);
+                setTimeout(() => {
+                    if (window[loadGenKey] !== myLoadGen) return;
+                    loaderBar.style.opacity = '0';
+                    applySeamlessEngine(vContainer);
+                    updateMinimapViewportIndicator();
+
+                    if (isRight && isCompareMode && container && containerRight) {
+                        const leftScrollHeight = container.scrollHeight - container.clientHeight;
+                        const leftPercent = leftScrollHeight > 0 ? (container.scrollTop / leftScrollHeight) : 0;
+                        const rightScrollHeight = containerRight.scrollHeight - containerRight.clientHeight;
+                        containerRight.scrollTop = rightScrollHeight * leftPercent;
+                    }
+                }, 300);
+            }
+        }
+    }
 
     for (const [index, file] of fileObjects.entries()) {
         // [A] 메인 뷰어 이미지 및 스켈레톤 틀 생성
@@ -1562,6 +1682,7 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
         const img = document.createElement('img');
         img.className = 'viewer-image'; 
         img.draggable = false;
+        img.decoding = 'async';
         
         wrapper.appendChild(img);
         vContainer.appendChild(wrapper);
@@ -1622,69 +1743,81 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
 
                 if (isCompareMode) {
                     container.scrollTo({ top: targetScrollY, behavior: 'auto' });
+                } else if (isTwoPageMode) {
+                    const sIdx = parseInt(wrapper.dataset.spreadIndex || '0', 10) || 0;
+                    container.scrollTo({ left: sIdx * container.clientWidth, behavior: 'auto' });
+                } else if (isHorizontalMode) {
+                    container.scrollTo({ left: index * container.clientWidth, behavior: 'auto' });
                 } else {
                     window.scrollTo({ top: targetScrollY, behavior: 'auto' });
                 }
             };
         }
 
-        // [C] 파이썬 API를 비동기 병렬 호출하여 일괄 로드 및 진행률 반영
+        // [C] 파이썬/Go API를 동시성 제한(12개씩) 큐로 호출하여 진행률 반영
         if (window.pywebview && window.pywebview.api) {
-            window.pywebview.api.get_image_data(file.rawPath).then(dataUrl => {
-                if (dataUrl) {
-                    img.onload = () => {
-                        if (img.naturalWidth > 0) {
-                            img.dataset.ratio = img.naturalHeight / img.naturalWidth;
-                            img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
-                        }
-                        applyOriginalZoomToImage(img);
-                        wrapper.classList.remove('skeleton');
-                        wrapper.classList.add('loaded');
-                        
-                        loadedCount++;
-                        if (loaderBar) {
-                            const percent = (loadedCount / countTarget) * 100;
-                            loaderBar.style.width = percent + '%';
-                            if (loadedCount === countTarget) {
-                                applySeamlessEngine(vContainer);
-                                setTimeout(() => {
-                                    loaderBar.style.opacity = '0';
-                                    applySeamlessEngine(vContainer);
-                                    updateMinimapViewportIndicator();
-                                    
-                                    // 우측 비교 대상 웹툰 로드 완료 시, 좌측 뷰어의 현재 감상 스크롤 백분율(%)을 기준으로 우측 스크롤을 즉시 정렬합니다. (슬라이스 수/크기가 다른 경우 대비)
-                                    if (isRight && isCompareMode && container && containerRight) {
-                                        const leftScrollHeight = container.scrollHeight - container.clientHeight;
-                                        const leftPercent = leftScrollHeight > 0 ? (container.scrollTop / leftScrollHeight) : 0;
-                                        const rightScrollHeight = containerRight.scrollHeight - containerRight.clientHeight;
-                                        containerRight.scrollTop = rightScrollHeight * leftPercent;
-                                    }
-                                }, 300);
-                            }
-                        }
-                    };
-                    img.src = dataUrl;
-                    if (thumbImg) thumbImg.src = dataUrl;
-                } else {
-                    wrapper.classList.remove('skeleton');
-                    loadedCount++;
-                    if (loaderBar) {
-                        const percent = (loadedCount / countTarget) * 100;
-                        loaderBar.style.width = percent + '%';
+            pendingLoads.push(() => new Promise((resolve) => {
+                if (window[loadGenKey] !== myLoadGen) {
+                    resolve();
+                    return;
+                }
+                window.pywebview.api.get_image_data(file.rawPath).then(dataUrl => {
+                    if (window[loadGenKey] !== myLoadGen) {
+                        resolve();
+                        return;
                     }
-                }
-            }).catch(err => {
-                console.error("이미지 로드 오류:", err);
-                wrapper.classList.remove('skeleton');
-                loadedCount++;
-                if (loaderBar) {
-                    const percent = (loadedCount / countTarget) * 100;
-                    loaderBar.style.width = percent + '%';
-                }
-            });
+                    if (dataUrl) {
+                        let settled = false;
+                        const finish = () => {
+                            if (settled) return;
+                            settled = true;
+                            markImageSettled();
+                            resolve();
+                        };
+                        img.onload = () => {
+                            if (img.naturalWidth > 0) {
+                                img.dataset.ratio = img.naturalHeight / img.naturalWidth;
+                                img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+                            }
+                            applyOriginalZoomToImage(img);
+                            wrapper.classList.remove('skeleton');
+                            wrapper.classList.add('loaded');
+                            finish();
+                        };
+                        img.onerror = () => {
+                            wrapper.classList.remove('skeleton');
+                            finish();
+                        };
+                        img.src = dataUrl;
+                        if (thumbImg) thumbImg.src = dataUrl;
+                    } else {
+                        wrapper.classList.remove('skeleton');
+                        markImageSettled();
+                        resolve();
+                    }
+                }).catch(err => {
+                    console.error("이미지 로드 오류:", err);
+                    wrapper.classList.remove('skeleton');
+                    markImageSettled();
+                    resolve();
+                });
+            }));
         }
 
         processedCount++;
+    }
+
+    if (pendingLoads.length > 0) {
+        const concurrency = Math.min(12, pendingLoads.length);
+        let cursor = 0;
+        for (let w = 0; w < concurrency; w++) {
+            (async () => {
+                while (cursor < pendingLoads.length && window[loadGenKey] === myLoadGen) {
+                    const task = pendingLoads[cursor++];
+                    await task();
+                }
+            })();
+        }
     }
 
     if (!isRight) {
@@ -1701,6 +1834,10 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
         }
         
         if (typeof updateMinimapUI === 'function') updateMinimapUI(isMinimapEnabled);
+        applyTwoPageSpreadLayout();
+        if ((isHorizontalMode || isTwoPageMode) && !isCompareMode && container) {
+            container.scrollLeft = 0;
+        }
         setupScrollObserver();
         checkResumeHistory(currentFileKey);
     } else {
@@ -1779,6 +1916,7 @@ async function startProcess(files, side = 'left') {
         if (!isRight) {
             body.classList.add('has-images'); 
             updateMinimapUI(isMinimapEnabled);
+            applyTwoPageSpreadLayout();
             checkResumeHistory(fileKey);
             setupScrollObserver();
             setTimeout(updateMinimapViewportIndicator, 100);
@@ -1804,6 +1942,7 @@ async function processImagesInBatches(imageBlobs, side = 'left') {
         if (isCompareMode) {
             if (container) container.scrollTop = 0;
         } else {
+            if (container) container.scrollLeft = 0;
             window.scrollTo(0, 0);
         }
     }
@@ -1818,6 +1957,35 @@ async function processImagesInBatches(imageBlobs, side = 'left') {
         loaderBar.style.width = '0%';
     }
     let loadedCount = 0;
+    const loadGenKey = isRight ? '_rightLoadGen' : '_leftLoadGen';
+    window[loadGenKey] = (window[loadGenKey] || 0) + 1;
+    const myLoadGen = window[loadGenKey];
+    const pendingLoads = [];
+
+    function markImageSettled() {
+        if (window[loadGenKey] !== myLoadGen) return;
+        loadedCount++;
+        if (loaderBar) {
+            const percent = Math.min(100, (loadedCount / countTarget) * 100);
+            loaderBar.style.width = percent + '%';
+            if (loadedCount >= countTarget) {
+                applySeamlessEngine(vContainer);
+                setTimeout(() => {
+                    if (window[loadGenKey] !== myLoadGen) return;
+                    loaderBar.style.opacity = '0';
+                    applySeamlessEngine(vContainer);
+                    updateMinimapViewportIndicator();
+
+                    if (isRight && isCompareMode && container && containerRight) {
+                        const leftScrollHeight = container.scrollHeight - container.clientHeight;
+                        const leftPercent = leftScrollHeight > 0 ? (container.scrollTop / leftScrollHeight) : 0;
+                        const rightScrollHeight = containerRight.scrollHeight - containerRight.clientHeight;
+                        containerRight.scrollTop = rightScrollHeight * leftPercent;
+                    }
+                }, 300);
+            }
+        }
+    }
 
     for (let i = 0; i < total; i++) {
         const blob = imageBlobs[i];
@@ -1895,6 +2063,11 @@ async function processImagesInBatches(imageBlobs, side = 'left') {
 
                 if (isCompareMode) {
                     container.scrollTo({ top: targetScrollY, behavior: 'auto' });
+                } else if (isTwoPageMode) {
+                    const sIdx = parseInt(wrapper.dataset.spreadIndex || '0', 10) || 0;
+                    container.scrollTo({ left: sIdx * container.clientWidth, behavior: 'auto' });
+                } else if (isHorizontalMode) {
+                    container.scrollTo({ left: index * container.clientWidth, behavior: 'auto' });
                 } else {
                     window.scrollTo({ top: targetScrollY, behavior: 'auto' });
                 }
@@ -2110,6 +2283,9 @@ if (container) {
     container.addEventListener('scroll', () => {
         if (isCompareMode) {
             saveScrollHistory();
+        }
+        if ((isHorizontalMode || isTwoPageMode) && !isCompareMode) {
+            queueMinimapUpdate();
         }
         if (!isHoveringSidebar && currentActiveThumb) {
             snapMinimapToActiveThumb(currentActiveThumb);
@@ -2838,6 +3014,19 @@ window.onkeydown = (e) => {
         return;
     }
 
+    if ((isHorizontalMode || isTwoPageMode) && !isCompareMode && body.classList.contains('has-images') && !(typeof isSelecting !== 'undefined' && isSelecting) && !(typeof isPolyActive !== 'undefined' && isPolyActive) && container) {
+        if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+            e.preventDefault();
+            container.scrollBy({ left: container.clientWidth, behavior: 'smooth' });
+            return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+            e.preventDefault();
+            container.scrollBy({ left: -container.clientWidth, behavior: 'smooth' });
+            return;
+        }
+    }
+
     // [추가] 영역 지정 캡처 조절 단계에서 Enter 키로 캡처 확정
     if (e.key === 'Enter' && typeof isSelecting !== 'undefined' && isSelecting && typeof cropStep !== 'undefined' && cropStep === 'adjust') {
         e.preventDefault();
@@ -3256,6 +3445,19 @@ window.addEventListener('wheel', (e) => {
         return;
     }
 
+    // 가로 보기 / 두쪽 보기 모드 휠 페이지 넘김
+    if ((isHorizontalMode || isTwoPageMode) && !isCompareMode && body.classList.contains('has-images') && !(typeof isSelecting !== 'undefined' && isSelecting) && container) {
+        e.preventDefault();
+        const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        if (Math.abs(delta) < 2) return;
+        const now = Date.now();
+        if (now < _horizontalWheelLockUntil) return;
+        _horizontalWheelLockUntil = now + 180;
+        const dir = delta > 0 ? 1 : -1;
+        container.scrollBy({ left: dir * container.clientWidth, behavior: 'smooth' });
+        return;
+    }
+
     // 1. 빠른 스텝 스크롤 처리
     if (isStepScrollEnabled) {
         e.preventDefault();
@@ -3386,6 +3588,249 @@ let activePolyHandle = null;
 // [클립보드 및 원형 돋보기(스코프) 상태 변수]
 let isCaptureClipboardEnabled = true;
 let isCaptureInstantEnabled = false;
+let isHorizontalMode = false;
+let isTwoPageMode = false;
+let isTwoPageRtl = false;
+let isTwoPageCover = true;
+let recentHistory = [];
+let _horizontalWheelLockUntil = 0;
+
+function computeTwoPageSpreads(totalPages) {
+    const spreads = [];
+    if (totalPages <= 0) return spreads;
+    let idx = 0;
+    if (isTwoPageCover && idx < totalPages) {
+        spreads.push([0]);
+        idx = 1;
+    }
+    while (idx < totalPages) {
+        if (idx + 1 < totalPages) {
+            spreads.push([idx, idx + 1]);
+            idx += 2;
+        } else {
+            spreads.push([idx]);
+            idx += 1;
+        }
+    }
+    return spreads;
+}
+
+function applyTwoPageSpreadLayout() {
+    if (!container) return;
+    const pages = Array.from(container.querySelectorAll('.webtoon-page'));
+    pages.forEach(p => {
+        p.style.order = '';
+        p.removeAttribute('data-spread-pos');
+        p.removeAttribute('data-spread-index');
+    });
+    if (!isTwoPageMode || isCompareMode || pages.length === 0) return;
+
+    const spreads = computeTwoPageSpreads(pages.length);
+    spreads.forEach((pair, sIdx) => {
+        if (pair.length === 1) {
+            const p = pages[pair[0]];
+            p.style.order = String(sIdx * 2);
+            p.dataset.spreadPos = 'single';
+            p.dataset.spreadIndex = String(sIdx);
+        } else {
+            const leftIdx = isTwoPageRtl ? pair[1] : pair[0];
+            const rightIdx = isTwoPageRtl ? pair[0] : pair[1];
+            const leftPage = pages[leftIdx];
+            const rightPage = pages[rightIdx];
+            leftPage.style.order = String(sIdx * 2);
+            leftPage.dataset.spreadPos = 'left';
+            leftPage.dataset.spreadIndex = String(sIdx);
+            rightPage.style.order = String(sIdx * 2 + 1);
+            rightPage.dataset.spreadPos = 'right';
+            rightPage.dataset.spreadIndex = String(sIdx);
+        }
+    });
+}
+
+function updateTwoPageOptionsUI() {
+    const toggleTwoPageEl = document.getElementById('toggle-two-page');
+    const twoPageOptionsEl = document.getElementById('two-page-options');
+    const btnLtr = document.getElementById('btn-two-page-ltr');
+    const btnRtl = document.getElementById('btn-two-page-rtl');
+    const toggleCoverEl = document.getElementById('toggle-two-page-cover');
+    if (toggleTwoPageEl) toggleTwoPageEl.checked = isTwoPageMode;
+    if (twoPageOptionsEl) twoPageOptionsEl.classList.toggle('show', isTwoPageMode);
+    if (btnLtr) btnLtr.classList.toggle('active', !isTwoPageRtl);
+    if (btnRtl) btnRtl.classList.toggle('active', isTwoPageRtl);
+    if (toggleCoverEl) toggleCoverEl.checked = isTwoPageCover;
+}
+
+function getPathBasename(p) {
+    if (!p) return '';
+    const cleaned = String(p).replace(/[\\/]+$/, '');
+    const parts = cleaned.split(/[\\/]/);
+    return parts[parts.length - 1] || cleaned;
+}
+
+function renderRecentHistory() {
+    const box = document.getElementById('recent-history-box');
+    const list = document.getElementById('recent-history-list');
+    if (!box || !list) return;
+    list.innerHTML = '';
+    if (!recentHistory || recentHistory.length === 0) {
+        box.style.display = 'none';
+        return;
+    }
+    box.style.display = 'block';
+    recentHistory.slice(0, 8).forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'recent-history-item';
+        row.title = item.path || '';
+
+        const iconSvg = item.kind === 'folder'
+            ? '<svg class="recent-history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
+            : '<svg class="recent-history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+
+        row.innerHTML = `${iconSvg}<div class="recent-history-meta"><span class="recent-history-name"></span><span class="recent-history-path"></span></div><button type="button" class="recent-history-del" title="목록에서 제거">&times;</button>`;
+        row.querySelector('.recent-history-name').textContent = item.label || getPathBasename(item.path);
+        row.querySelector('.recent-history-path').textContent = item.path || '';
+
+        row.onclick = async () => {
+            if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.open_history_path) return;
+            const res = await window.pywebview.api.open_history_path(item.path, !!item.isZip);
+            if (res && res.files && res.files.length > 0) {
+                finalizePathAndRender(res, 'left');
+            } else {
+                showToast('파일 또는 폴더를 찾을 수 없습니다.', 'alert');
+            }
+        };
+
+        const delBtn = row.querySelector('.recent-history-del');
+        if (delBtn) {
+            delBtn.onclick = (e) => {
+                e.stopPropagation();
+                recentHistory.splice(idx, 1);
+                if (window.pywebview && window.pywebview.api) {
+                    window.pywebview.api.save_settings({ history: recentHistory });
+                }
+                renderRecentHistory();
+            };
+        }
+        list.appendChild(row);
+    });
+}
+
+function addToRecentHistory(result) {
+    if (!result || !result.files || result.files.length === 0) return;
+    let entryPath = result.folderPath || '';
+    let kind = 'folder';
+    if (result.isZip && result.zipPath) {
+        entryPath = result.zipPath;
+        kind = 'zip';
+    } else if (result.fullPaths && result.fullPaths.length === 1) {
+        entryPath = result.fullPaths[0];
+        kind = 'file';
+    }
+    if (!entryPath) return;
+
+    const entry = {
+        path: entryPath,
+        label: getPathBasename(entryPath) || entryPath,
+        isZip: !!result.isZip,
+        kind
+    };
+    recentHistory = [entry, ...recentHistory.filter(x => x && x.path !== entry.path)].slice(0, 10);
+    if (window.pywebview && window.pywebview.api) {
+        window.pywebview.api.save_settings({ history: recentHistory });
+    }
+    renderRecentHistory();
+}
+
+const btnClearHistory = document.getElementById('btn-clear-history');
+if (btnClearHistory) {
+    btnClearHistory.addEventListener('click', (e) => {
+        e.stopPropagation();
+        recentHistory = [];
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_settings({ history: [] });
+        }
+        renderRecentHistory();
+    });
+}
+
+const toggleHorizontal = document.getElementById('toggle-horizontal');
+if (toggleHorizontal) {
+    toggleHorizontal.addEventListener('change', (e) => {
+        isHorizontalMode = e.target.checked;
+        if (isHorizontalMode && isTwoPageMode) {
+            isTwoPageMode = false;
+            body.classList.remove('two-page-mode');
+            updateTwoPageOptionsUI();
+            applyTwoPageSpreadLayout();
+        }
+        body.classList.toggle('horizontal-mode', isHorizontalMode);
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_settings({ app: { horizontalMode: isHorizontalMode, twoPageMode: isTwoPageMode } });
+        }
+        setTimeout(updateMinimapViewportIndicator, 50);
+    });
+}
+
+const toggleTwoPage = document.getElementById('toggle-two-page');
+if (toggleTwoPage) {
+    toggleTwoPage.addEventListener('change', (e) => {
+        isTwoPageMode = e.target.checked;
+        if (isTwoPageMode && isHorizontalMode) {
+            isHorizontalMode = false;
+            body.classList.remove('horizontal-mode');
+            if (toggleHorizontal) toggleHorizontal.checked = false;
+        }
+        body.classList.toggle('two-page-mode', isTwoPageMode);
+        updateTwoPageOptionsUI();
+        applyTwoPageSpreadLayout();
+        if (container && isTwoPageMode) {
+            container.scrollLeft = 0;
+        }
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_settings({ app: { twoPageMode: isTwoPageMode, horizontalMode: isHorizontalMode } });
+        }
+        setTimeout(updateMinimapViewportIndicator, 50);
+    });
+}
+
+const btnTwoPageLtr = document.getElementById('btn-two-page-ltr');
+const btnTwoPageRtl = document.getElementById('btn-two-page-rtl');
+if (btnTwoPageLtr) {
+    btnTwoPageLtr.addEventListener('click', (e) => {
+        e.stopPropagation();
+        isTwoPageRtl = false;
+        updateTwoPageOptionsUI();
+        applyTwoPageSpreadLayout();
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_settings({ app: { twoPageRtl: false } });
+        }
+        setTimeout(updateMinimapViewportIndicator, 50);
+    });
+}
+if (btnTwoPageRtl) {
+    btnTwoPageRtl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        isTwoPageRtl = true;
+        updateTwoPageOptionsUI();
+        applyTwoPageSpreadLayout();
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_settings({ app: { twoPageRtl: true } });
+        }
+        setTimeout(updateMinimapViewportIndicator, 50);
+    });
+}
+
+const toggleTwoPageCover = document.getElementById('toggle-two-page-cover');
+if (toggleTwoPageCover) {
+    toggleTwoPageCover.addEventListener('change', (e) => {
+        isTwoPageCover = e.target.checked;
+        applyTwoPageSpreadLayout();
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_settings({ app: { twoPageCover: isTwoPageCover } });
+        }
+        setTimeout(updateMinimapViewportIndicator, 50);
+    });
+}
 let isCaptureLoupeEnabled = true;
 
 async function copyDataUrlToClipboard(dataUrl) {

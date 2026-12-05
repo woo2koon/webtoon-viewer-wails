@@ -232,6 +232,32 @@ func (a *App) OpenFileDialog() *OpenResult {
 	return ProcessSelectedFiles(files)
 }
 
+func (a *App) OpenHistoryPath(targetPath string, isZip bool) *OpenResult {
+	norm := NormalizeFSPath(targetPath)
+	if norm == "" {
+		return nil
+	}
+	info, err := os.Stat(norm)
+	if err != nil {
+		return nil
+	}
+	if info.IsDir() {
+		res, err := CollectFolderImages(norm)
+		if err != nil || res == nil || len(res.Files) == 0 {
+			return nil
+		}
+		return res
+	}
+	if isZip || isArchiveExt(norm) {
+		res, err := OpenZipArchive(norm)
+		if err != nil || res == nil || len(res.Files) == 0 {
+			return nil
+		}
+		return res
+	}
+	return ProcessSelectedFiles([]string{norm})
+}
+
 func (a *App) SelectCaptureDir() string {
 	if a.ctx == nil {
 		return ""

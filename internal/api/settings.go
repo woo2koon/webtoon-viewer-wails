@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-const AppVersion = "3.3.1"
+const AppVersion = "3.3.4"
 
 var (
 	settingsMu          sync.Mutex
@@ -62,9 +62,14 @@ func defaultSettings() map[string]any {
 			"captureLoupeEnabled":      true,
 			"captureClipboard":         true,
 			"captureInstant":           false,
+			"horizontalMode":           false,
+			"twoPageMode":              false,
+			"twoPageRtl":               false,
+			"twoPageCover":             true,
 			"seamlessStitchingEnabled": true,
 		},
-		"resume": map[string]any{},
+		"resume":  map[string]any{},
+		"history": []any{},
 	}
 }
 

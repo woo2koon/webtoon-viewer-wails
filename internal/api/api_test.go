@@ -215,3 +215,19 @@ func TestBuildLaunchOpenPayload(t *testing.T) {
 		t.Fatalf("expected single-only payload without folderResult, got %#v", p2)
 	}
 }
+
+func TestCollectFolderSkipsAppleDouble(t *testing.T) {
+	tmp := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmp, "._1.jpg"), []byte("appledouble"), 0o644)
+	_ = os.WriteFile(filepath.Join(tmp, ".DS_Store"), []byte("junk"), 0o644)
+	_ = os.WriteFile(filepath.Join(tmp, "1.jpg"), []byte("img"), 0o644)
+	_ = os.WriteFile(filepath.Join(tmp, "2.jpg"), []byte("img"), 0o644)
+
+	res, err := CollectFolderImages(tmp)
+	if err != nil {
+		t.Fatalf("CollectFolderImages failed: %v", err)
+	}
+	if len(res.Files) != 2 || res.Files[0] != "1.jpg" || res.Files[1] != "2.jpg" {
+		t.Fatalf("expected only real images, got %#v", res.Files)
+	}
+}

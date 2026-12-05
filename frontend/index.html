@@ -69,6 +69,7 @@
 
         body.dark-mode {
             /* 다크 모드 (Dark Mode ON) */
+            color-scheme: dark;
             --bg-color: #1a1a1a;
             --text-color: #eee;
             --text-muted: #aaa;
@@ -126,6 +127,8 @@
             display: flex; flex-direction: column; margin: 0; padding: 0;
             background: transparent; flex-shrink: 0;
             line-height: 0; font-size: 0;
+            content-visibility: auto;
+            contain-intrinsic-size: auto 800px;
         }
         body.spacing-collapsed .webtoon-page {
             margin-bottom: 0 !important;
@@ -1208,6 +1211,284 @@
             padding: 12px 20px 16px 20px; display: flex; justify-content: flex-end;
         }
 
+        /* 최근 열어본 파일 목록 */
+        #recent-history-box {
+            display: none;
+            width: 240px;
+            margin-top: 8px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            box-shadow: 0 4px 14px var(--panel-shadow);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            text-align: left;
+            box-sizing: border-box;
+        }
+        #recent-history-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--panel-group-label);
+        }
+        #btn-clear-history {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 2px 4px;
+            border-radius: 4px;
+        }
+        #btn-clear-history:hover {
+            color: #ef4444;
+            background: rgba(239, 68, 68, 0.1);
+        }
+        #recent-history-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            max-height: 185px;
+            overflow-y: auto;
+            scrollbar-width: none;
+        }
+        #recent-history-list::-webkit-scrollbar { display: none; }
+        .recent-history-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 8px;
+            border-radius: 7px;
+            cursor: pointer;
+            color: var(--panel-text);
+            font-size: 12px;
+            transition: background-color 0.15s;
+        }
+        .recent-history-item:hover {
+            background: var(--btn-secondary-hover);
+        }
+        .recent-history-icon {
+            flex-shrink: 0;
+            width: 14px;
+            height: 14px;
+            opacity: 0.8;
+        }
+        .recent-history-meta {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        .recent-history-name {
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .recent-history-path {
+            font-size: 10px;
+            color: var(--text-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .recent-history-del {
+            flex-shrink: 0;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 13px;
+            line-height: 1;
+            padding: 2px 4px;
+            border-radius: 4px;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.15s, color 0.15s;
+        }
+        .recent-history-item:hover .recent-history-del {
+            opacity: 1;
+        }
+        .recent-history-del:hover {
+            color: #ef4444;
+        }
+
+        /* 가로 보기 모드 */
+        body:not(.compare-mode).horizontal-mode.has-images,
+        body:not(.compare-mode).two-page-mode.has-images {
+            overflow: hidden !important;
+        }
+        body:not(.compare-mode).horizontal-mode.has-images #viewer-container {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            height: 100vh !important;
+            min-height: 0 !important;
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
+            scroll-snap-type: x mandatory;
+            margin: 0 !important;
+            padding: 0 !important;
+            scrollbar-width: none !important;
+        }
+        body:not(.compare-mode).horizontal-mode.has-images #viewer-container::-webkit-scrollbar {
+            display: none !important;
+        }
+        body.minimap-pinned:not(.compare-mode).horizontal-mode.has-images #viewer-container {
+            width: 100% !important;
+        }
+        body:not(.compare-mode).horizontal-mode.has-images .webtoon-page {
+            flex: 0 0 100% !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            scroll-snap-align: center;
+            background: var(--viewer-bg) !important;
+            box-shadow: none !important;
+        }
+        body:not(.compare-mode).horizontal-mode.has-images .webtoon-page::after {
+            display: none !important;
+        }
+        body:not(.compare-mode).horizontal-mode.has-images .viewer-image {
+            width: auto !important;
+            height: auto !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            object-fit: contain !important;
+            margin: 0 !important;
+        }
+
+        /* 두쪽 보기 (출판물 만화) 모드 */
+        body:not(.compare-mode).two-page-mode.has-images #viewer-container {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            height: 100vh !important;
+            min-height: 0 !important;
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
+            scroll-snap-type: x mandatory;
+            margin: 0 !important;
+            padding: 0 !important;
+            scrollbar-width: none !important;
+        }
+        body:not(.compare-mode).two-page-mode.has-images #viewer-container::-webkit-scrollbar {
+            display: none !important;
+        }
+        body.minimap-pinned:not(.compare-mode).two-page-mode.has-images #viewer-container {
+            width: 100% !important;
+        }
+        body:not(.compare-mode).two-page-mode.has-images .webtoon-page {
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            height: 100% !important;
+            display: flex !important;
+            flex-direction: row !important;
+            align-items: center !important;
+            background: var(--viewer-bg) !important;
+            box-shadow: none !important;
+        }
+        body:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos="single"] {
+            flex: 0 0 100% !important;
+            width: 100% !important;
+            justify-content: center !important;
+            scroll-snap-align: start;
+        }
+        body:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos="left"] {
+            flex: 0 0 50% !important;
+            width: 50% !important;
+            justify-content: flex-end !important;
+            scroll-snap-align: start;
+        }
+        body:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos="right"] {
+            flex: 0 0 50% !important;
+            width: 50% !important;
+            justify-content: flex-start !important;
+            scroll-snap-align: none;
+        }
+        body:not(.compare-mode).two-page-mode.has-images .webtoon-page::after {
+            display: none !important;
+        }
+        body:not(.compare-mode).two-page-mode.has-images .viewer-image {
+            width: auto !important;
+            height: auto !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            object-fit: contain !important;
+            margin: 0 !important;
+        }
+        /* 가로 보기 / 두쪽 보기 + 원본 크기 모드 */
+        body.view-mode-original:not(.compare-mode).horizontal-mode.has-images .webtoon-page,
+        body.view-mode-original:not(.compare-mode).two-page-mode.has-images .webtoon-page {
+            overflow: auto !important;
+            align-items: flex-start !important;
+        }
+        body.view-mode-original:not(.compare-mode).horizontal-mode.has-images .viewer-image,
+        body.view-mode-original:not(.compare-mode).two-page-mode.has-images .viewer-image {
+            max-width: none !important;
+            max-height: none !important;
+            width: auto !important;
+            height: auto !important;
+            margin: auto !important;
+        }
+        body.view-mode-original:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos="left"] .viewer-image {
+            margin: auto 0 auto auto !important;
+        }
+        body.view-mode-original:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos="right"] .viewer-image {
+            margin: auto auto auto 0 !important;
+        }
+        #two-page-options {
+            display: none;
+            flex-direction: column;
+            gap: 6px;
+            padding: 8px 0;
+            border-bottom: 1px solid var(--divider-color);
+        }
+        #two-page-options.show {
+            display: flex;
+        }
+        .two-page-sub-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 12px;
+            color: var(--panel-text);
+        }
+        .two-page-dir-group {
+            display: flex;
+            gap: 4px;
+        }
+        .two-page-pill-btn {
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1px solid var(--panel-border);
+            background: var(--btn-secondary-bg);
+            color: var(--btn-secondary-text);
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .two-page-pill-btn.active {
+            background: var(--accent-color);
+            color: #fff;
+            border-color: var(--accent-color);
+        }
+
     </style>
 </head>
 <script>
@@ -1234,7 +1515,7 @@
                     <div class="info-app-text">
                         <h2 class="info-app-title">Webtoon Viewer Pro</h2>
                         <p class="info-app-subtitle">스마트 웹툰 & 이미지 뷰어</p>
-                        <p class="info-app-version">Version 3.3.1</p>
+                        <p class="info-app-version">Version 3.3.4</p>
                         <p id="info-app-tech" class="info-app-tech">Go + Wails + WebView2 / WebKit + Canvas</p>
                     </div>
                 </div>
@@ -1541,6 +1822,28 @@
             </div>
         </div>
 
+        <label class="toggle-row" id="horizontal-mode-row">
+            <span class="toggle-text">가로 보기 모드</span>
+            <input type="checkbox" id="toggle-horizontal" class="toggle-switch">
+        </label>
+        <label class="toggle-row" id="two-page-mode-row">
+            <span class="toggle-text">두쪽 보기 (출판물)</span>
+            <input type="checkbox" id="toggle-two-page" class="toggle-switch">
+        </label>
+        <div id="two-page-options">
+            <div class="two-page-sub-row">
+                <span>진행 방향</span>
+                <div class="two-page-dir-group">
+                    <button type="button" class="two-page-pill-btn active" id="btn-two-page-ltr">좌→우</button>
+                    <button type="button" class="two-page-pill-btn" id="btn-two-page-rtl">우→좌 (일만)</button>
+                </div>
+            </div>
+            <label class="toggle-row" style="height: 32px; border-bottom: none !important;">
+                <span class="toggle-text" style="font-size: 12px;">첫 페이지 단독 (표지)</span>
+                <input type="checkbox" id="toggle-two-page-cover" class="toggle-switch" checked>
+            </label>
+        </div>
+
         <div class="accordion-section" id="accordion-capture">
             <div class="accordion-header toggle-row" id="accordion-capture-header" style="user-select: none;">
                 <span class="toggle-text" style="font-weight: 500;">캡처 설정</span>
@@ -1645,6 +1948,13 @@
                         <svg class="icon" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                         <span>폴더 열기</span>
                     </button>
+                    <div id="recent-history-box">
+                        <div id="recent-history-header">
+                            <span>최근 열어본 파일</span>
+                            <button id="btn-clear-history" type="button">지우기</button>
+                        </div>
+                        <div id="recent-history-list"></div>
+                    </div>
                 </div>
             </div>
         </div>

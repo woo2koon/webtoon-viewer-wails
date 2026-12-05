@@ -26,6 +26,7 @@
             save_settings: (settings) => callApp('SaveSettings', settings),
             open_folder_dialog: () => callApp('OpenFolderDialog'),
             open_file_dialog: () => callApp('OpenFileDialog'),
+            open_history_path: (path, isZip) => callApp('OpenHistoryPath', path, Boolean(isZip)),
             select_capture_dir: () => callApp('SelectCaptureDir'),
             process_dropped_paths: () => callApp('ProcessDroppedPaths'),
             open_file_location: (path) => callApp('OpenFileLocation', path),

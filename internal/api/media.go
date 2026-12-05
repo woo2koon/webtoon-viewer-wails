@@ -30,7 +30,11 @@ type OpenResult struct {
 }
 
 func isSupportedImageExt(name string, includeArchive bool) bool {
-	ext := strings.ToLower(filepath.Ext(name))
+	base := filepath.Base(name)
+	if strings.HasPrefix(base, ".") {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(base))
 	switch ext {
 	case ".jpg", ".jpeg", ".png", ".webp", ".psd", ".gif", ".bmp":
 		return true

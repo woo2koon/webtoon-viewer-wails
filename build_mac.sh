@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-APP_VERSION="3.3.1"
+APP_VERSION="3.3.4"
 echo "=== Webtoon Viewer Pro v${APP_VERSION} (macOS Wails) 빌드 및 DMG 패키징 시작 ==="
 
 echo "[1/3] Wails Universal 바이너리 빌드 중..."
