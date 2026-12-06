@@ -2,6 +2,10 @@ package api
 
 import (
 	"archive/zip"
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -229,5 +233,149 @@ func TestCollectFolderSkipsAppleDouble(t *testing.T) {
 	}
 	if len(res.Files) != 2 || res.Files[0] != "1.jpg" || res.Files[1] != "2.jpg" {
 		t.Fatalf("expected only real images, got %#v", res.Files)
+	}
+}
+
+func makeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: uint8(x % 256), G: uint8(y % 256), B: 120, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestMediaDimensionsAndResizeHandler(t *testing.T) {
+	tmp := t.TempDir()
+	imgPath := filepath.Join(tmp, "sample.png")
+	if err := os.WriteFile(imgPath, makeTestPNG(t, 1000, 500), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := CollectFolderImages(tmp)
+	if err != nil {
+		t.Fatalf("CollectFolderImages failed: %v", err)
+	}
+	if len(res.Dimensions) != 1 || res.Dimensions[0].Width != 1000 || res.Dimensions[0].Height != 500 {
+		t.Fatalf("unexpected probed dimensions: %#v", res.Dimensions)
+	}
+
+	h := MediaHandler()
+	url := EncodeMediaURL(imgPath)
+
+	// Downscale to width=200 -> 200x100 JPEG (opaque source)
+	req := httptest.NewRequest(http.MethodGet, url+"?w=200", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("decode resized image failed: %v", err)
+	}
+	if cfg.Width != 200 || cfg.Height != 100 {
+		t.Fatalf("expected 200x100 resized image, got %dx%d", cfg.Width, cfg.Height)
+	}
+
+	// Target width larger than source -> pass-through without upscaling
+	reqOrig := httptest.NewRequest(http.MethodGet, url+"?w=2000", nil)
+	recOrig := httptest.NewRecorder()
+	h.ServeHTTP(recOrig, reqOrig)
+	if recOrig.Code != http.StatusOK {
+		t.Fatalf("expected 200 for pass-through, got %d", recOrig.Code)
+	}
+	cfg2, _, err := image.DecodeConfig(bytes.NewReader(recOrig.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("decode pass-through failed: %v", err)
+	}
+	if cfg2.Width != 1000 || cfg2.Height != 500 {
+		t.Fatalf("expected original 1000x500 pass-through, got %dx%d", cfg2.Width, cfg2.Height)
+	}
+}
+
+func TestMediaLRUCacheEviction(t *testing.T) {
+	c := newMediaLRUCache(10)
+	c.set("a", []byte("12345"), "image/jpeg")
+	c.set("b", []byte("67890"), "image/jpeg")
+	// Touch "a" so "b" becomes LRU
+	if _, _, ok := c.get("a"); !ok {
+		t.Fatal("expected cache hit for a")
+	}
+	c.set("c", []byte("abcde"), "image/jpeg")
+	if _, _, ok := c.get("b"); ok {
+		t.Fatal("expected b to be evicted")
+	}
+	if _, _, ok := c.get("a"); !ok {
+		t.Fatal("expected a to remain")
+	}
+	if _, _, ok := c.get("c"); !ok {
+		t.Fatal("expected c to remain")
+	}
+}
+
+func TestSaveCaptureRegionOriginalResolution(t *testing.T) {
+	tmp := t.TempDir()
+	captureDir := filepath.Join(tmp, "captures")
+	if err := os.MkdirAll(captureDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prev := settingsDirOverride
+	settingsDirOverride = tmp
+	defer func() { settingsDirOverride = prev }()
+
+	if err := SaveAllSettings(map[string]any{
+		"app": map[string]any{
+			"captureDir":       captureDir,
+			"captureClipboard": false,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	imgPath := filepath.Join(tmp, "orig.png")
+	if err := os.WriteFile(imgPath, makeTestPNG(t, 1000, 500), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := SaveCaptureRegion(CaptureRegionRequest{
+		Width:    500,
+		Height:   250,
+		Format:   "png",
+		Filename: "crop_test.png",
+		Slices: []CaptureSlice{
+			{
+				RawPath: imgPath,
+				SrcX:    0.25,
+				SrcY:    0.25,
+				SrcW:    0.5,
+				SrcH:    0.5,
+				DestX:   0,
+				DestY:   0,
+				DestW:   500,
+				DestH:   250,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveCaptureRegion failed: %v", err)
+	}
+
+	outBytes, err := os.ReadFile(filepath.Join(captureDir, "crop_test.png"))
+	if err != nil {
+		t.Fatalf("saved capture file missing: %v", err)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(outBytes))
+	if err != nil {
+		t.Fatalf("decode saved capture failed: %v", err)
+	}
+	if cfg.Width != 500 || cfg.Height != 250 {
+		t.Fatalf("expected 500x250 cropped capture, got %dx%d", cfg.Width, cfg.Height)
 	}
 }

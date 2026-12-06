@@ -22,11 +22,12 @@ var naturalSplitRe = regexp.MustCompile(`(\d+)`)
 
 // OpenResult matches the payload expected by frontend finalizePathAndRender.
 type OpenResult struct {
-	IsZip      bool     `json:"isZip,omitempty"`
-	ZipPath    string   `json:"zipPath,omitempty"`
-	FolderPath string   `json:"folderPath"`
-	Files      []string `json:"files"`
-	FullPaths  []string `json:"fullPaths,omitempty"`
+	IsZip      bool             `json:"isZip,omitempty"`
+	ZipPath    string           `json:"zipPath,omitempty"`
+	FolderPath string           `json:"folderPath"`
+	Files      []string         `json:"files"`
+	FullPaths  []string         `json:"fullPaths,omitempty"`
+	Dimensions []ImageDimension `json:"dimensions,omitempty"`
 }
 
 func isSupportedImageExt(name string, includeArchive bool) bool {
@@ -189,12 +190,14 @@ func OpenZipArchive(zipPath string) (*OpenResult, error) {
 	}
 
 	slashZip := filepath.ToSlash(normZip)
-	return &OpenResult{
+	res := &OpenResult{
 		IsZip:      true,
 		ZipPath:    slashZip,
 		FolderPath: slashZip,
 		Files:      names,
-	}, nil
+	}
+	populateOpenResultDimensions(res)
+	return res, nil
 }
 
 // CollectFolderImages lists supported image files in a directory sorted naturally.
@@ -220,10 +223,12 @@ func CollectFolderImages(folderPath string) (*OpenResult, error) {
 		return NaturalLess(files[i], files[j])
 	})
 
-	return &OpenResult{
+	res := &OpenResult{
 		FolderPath: filepath.ToSlash(normDir),
 		Files:      files,
-	}, nil
+	}
+	populateOpenResultDimensions(res)
+	return res, nil
 }
 
 // ProcessSelectedFiles normalizes file selection results (single archive or image list).
@@ -261,11 +266,13 @@ func ProcessSelectedFiles(fileList []string) *OpenResult {
 		fullPaths[i] = filepath.ToSlash(p)
 	}
 
-	return &OpenResult{
+	res := &OpenResult{
 		FolderPath: folderPath,
 		Files:      files,
 		FullPaths:  fullPaths,
 	}
+	populateOpenResultDimensions(res)
+	return res
 }
 
 // CollectDroppedPaths resolves dropped files/folders/archives into an OpenResult.
@@ -353,11 +360,13 @@ func CollectDroppedPaths(rawPaths []string) *OpenResult {
 		fullPaths[i] = filepath.ToSlash(p)
 	}
 
-	return &OpenResult{
+	res := &OpenResult{
 		FolderPath: folderPath,
 		Files:      files,
 		FullPaths:  fullPaths,
 	}
+	populateOpenResultDimensions(res)
+	return res
 }
 
 const localMediaPrefix = "/local-media/"
@@ -432,7 +441,7 @@ func mimeForExt(ext string) string {
 	}
 }
 
-// MediaHandler serves local and ZIP-embedded images (with transparent PSD->PNG conversion).
+// MediaHandler serves local and ZIP-embedded images (with optional ?w= resize and PSD->PNG conversion).
 func MediaHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, localMediaPrefix) {
@@ -448,39 +457,94 @@ func MediaHandler() http.Handler {
 		}
 		rawPath := string(rawBytesPath)
 
-		var data []byte
-		var ext string
-		var cacheKey string
-
-		if strings.Contains(rawPath, "::") {
-			parts := strings.SplitN(rawPath, "::", 2)
-			zipPath := NormalizeFSPath(parts[0])
-			internalPath := parts[1]
-			ext = strings.ToLower(filepath.Ext(internalPath))
-			data, err = readZipEntryBytes(zipPath, internalPath)
-			if err != nil {
-				http.NotFound(w, r)
-				return
+		targetW := 0
+		if wStr := r.URL.Query().Get("w"); wStr != "" {
+			if parsed, pErr := strconv.Atoi(wStr); pErr == nil && parsed > 0 {
+				targetW = parsed
+				if targetW < minResizeWidth {
+					targetW = minResizeWidth
+				} else if targetW > maxResizeWidth {
+					targetW = maxResizeWidth
+				}
 			}
+		}
+
+		isZipEntry := strings.Contains(rawPath, "::")
+		var zipPath, internalPath, normPath, ext, cacheKey string
+		var localInfo os.FileInfo
+
+		if isZipEntry {
+			parts := strings.SplitN(rawPath, "::", 2)
+			zipPath = NormalizeFSPath(parts[0])
+			internalPath = parts[1]
+			ext = strings.ToLower(filepath.Ext(internalPath))
 			if info, statErr := os.Stat(zipPath); statErr == nil {
 				cacheKey = fmt.Sprintf("%s::%s@%d", zipPath, internalPath, info.ModTime().UnixNano())
 			} else {
 				cacheKey = rawPath
 			}
 		} else {
-			norm := NormalizeFSPath(rawPath)
-			ext = strings.ToLower(filepath.Ext(norm))
-			info, statErr := os.Stat(norm)
+			normPath = NormalizeFSPath(rawPath)
+			ext = strings.ToLower(filepath.Ext(normPath))
+			info, statErr := os.Stat(normPath)
 			if statErr != nil || info.IsDir() {
 				http.NotFound(w, r)
 				return
 			}
-			data, err = os.ReadFile(norm)
+			localInfo = info
+			cacheKey = fmt.Sprintf("%s@%d:%d", normPath, info.ModTime().UnixNano(), info.Size())
+		}
+
+		// Fast-path: serve cached resized image without re-reading disk or ZIP.
+		if targetW > 0 {
+			fullKey := fmt.Sprintf("%s|w=%d", cacheKey, targetW)
+			if cached, ct, ok := globalMediaCache.get(fullKey); ok {
+				w.Header().Set("Content-Type", ct)
+				w.Header().Set("Cache-Control", "private, max-age=300")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(cached)
+				return
+			}
+		}
+
+		// Streaming fast-path for original non-PSD local files (avoids loading huge files into heap).
+		if targetW == 0 && !isZipEntry && ext != ".psd" {
+			f, openErr := os.Open(normPath)
+			if openErr != nil {
+				http.Error(w, "failed to open file", http.StatusInternalServerError)
+				return
+			}
+			defer f.Close()
+			w.Header().Set("Content-Type", mimeForExt(ext))
+			w.Header().Set("Cache-Control", "private, max-age=300")
+			http.ServeContent(w, r, localInfo.Name(), localInfo.ModTime(), f)
+			return
+		}
+
+		var data []byte
+		if isZipEntry {
+			data, err = readZipEntryBytes(zipPath, internalPath)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+		} else {
+			data, err = os.ReadFile(normPath)
 			if err != nil {
 				http.Error(w, "failed to read file", http.StatusInternalServerError)
 				return
 			}
-			cacheKey = fmt.Sprintf("%s@%d:%d", norm, info.ModTime().UnixNano(), info.Size())
+		}
+
+		if targetW > 0 {
+			resizedBytes, ct, resized, rErr := resizeAndEncode(data, ext, targetW, cacheKey)
+			if rErr == nil && resized {
+				w.Header().Set("Content-Type", ct)
+				w.Header().Set("Cache-Control", "private, max-age=300")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(resizedBytes)
+				return
+			}
 		}
 
 		if ext == ".psd" {

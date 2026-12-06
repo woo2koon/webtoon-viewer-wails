@@ -33,6 +33,7 @@
             get_image_data: (path) => callApp('GetImageData', path),
             convert_psd_data: (dataStr) => callApp('ConvertPsdData', dataStr),
             save_image: (dataUrl, filename) => callApp('SaveImage', dataUrl, filename),
+            capture_original_region: (req) => callApp('CaptureOriginalRegion', req),
             open_new_window: () => callApp('OpenNewWindow'),
             get_launch_open_payload: () => callApp('GetLaunchOpenPayload'),
             debug_log: (msg) => callApp('DebugLog', String(msg))

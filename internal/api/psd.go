@@ -69,16 +69,11 @@ func (c *psdLRUCache) set(key string, data []byte) {
 	}
 }
 
-// DecodePSDToPNG decodes PSD bytes to PNG bytes with an in-memory LRU cache.
-func DecodePSDToPNG(rawBytes []byte, cacheKey string) (out []byte, err error) {
-	if cached, ok := globalPSDCache.get(cacheKey); ok {
-		return cached, nil
-	}
-
+func decodePSDImage(rawBytes []byte) (rendered image.Image, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("psd decode panic: %v", r)
-			out = nil
+			rendered = nil
 		}
 	}()
 
@@ -89,21 +84,32 @@ func DecodePSDToPNG(rawBytes []byte, cacheKey string) (out []byte, err error) {
 		return nil, decodeErr
 	}
 
-	var rendered image.Image
 	if doc.Picker != nil {
-		rendered = normalizeToNRGBA(doc.Picker)
-	} else {
-		canvasRect := doc.Config.Rect
-		if canvasRect.Empty() {
-			return nil, errors.New("empty PSD canvas bounds")
-		}
-		canvas := image.NewNRGBA(canvasRect)
-		compositeLayers(canvas, doc.Layer)
-		rendered = canvas
+		return normalizeToNRGBA(doc.Picker), nil
+	}
+	canvasRect := doc.Config.Rect
+	if canvasRect.Empty() {
+		return nil, errors.New("empty PSD canvas bounds")
+	}
+	canvas := image.NewNRGBA(canvasRect)
+	compositeLayers(canvas, doc.Layer)
+	return canvas, nil
+}
+
+// DecodePSDToPNG decodes PSD bytes to PNG bytes with an in-memory LRU cache.
+func DecodePSDToPNG(rawBytes []byte, cacheKey string) (out []byte, err error) {
+	if cached, ok := globalPSDCache.get(cacheKey); ok {
+		return cached, nil
+	}
+
+	rendered, err := decodePSDImage(rawBytes)
+	if err != nil {
+		return nil, err
 	}
 
 	var buf bytes.Buffer
-	if encodeErr := png.Encode(&buf, rendered); encodeErr != nil {
+	enc := &png.Encoder{CompressionLevel: png.BestSpeed}
+	if encodeErr := enc.Encode(&buf, rendered); encodeErr != nil {
 		return nil, encodeErr
 	}
 

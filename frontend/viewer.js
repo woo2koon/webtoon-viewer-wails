@@ -727,8 +727,8 @@ stylePatch.innerHTML = `
         pointer-events: none !important; /* 캡처 드래그 중 오동작 방지 */
     }
     /* 영역 지정 캡처 시 레이아웃 축소 처리 */
-    /* 1) 일반 단일 모드: 컨테이너와 배경이 이미지와 함께 60px 축소 */
-    body:not(.compare-mode).selecting #viewer-container {
+    /* 1) 일반 단일 세로 모드: 컨테이너와 배경이 이미지와 함께 60px 축소 (가로/두쪽 보기는 뷰포트 스냅 유지를 위해 제외) */
+    body:not(.compare-mode):not(.horizontal-mode):not(.two-page-mode).selecting #viewer-container {
         max-width: calc(var(--container-width) - 60px) !important;
         width: calc(100% - 60px) !important;
     }
@@ -1562,15 +1562,23 @@ function restoreSliderLabels() {
 //  [통합] 파일/폴더 열기 및 윈도우 보안 우회 경로 처리
 // ============================================================
 
-// 1. 직접 다이얼로그 호출 및 렌더링 통합 함수
+// 1. 직접 다이얼로그 호출 및 렌더링 통합 함수 (중복 호출 방지 가드 포함)
+let isOpenDialogActive = false;
 async function triggerOpenDialog(type, side = 'left') {
+    if (isOpenDialogActive) return;
     if (window.pywebview && window.pywebview.api) {
-        const result = (type === 'folder') 
-            ? await window.pywebview.api.open_folder_dialog() 
-            : await window.pywebview.api.open_file_dialog();
-        if (result) {
-            tLog(`📂 경로 선택 완료: ${result.folderPath} (영역: ${side})`);
-            finalizePathAndRender(result, side);
+        isOpenDialogActive = true;
+        if (settingsPanel) settingsPanel.classList.remove('show');
+        try {
+            const result = (type === 'folder')
+                ? await window.pywebview.api.open_folder_dialog()
+                : await window.pywebview.api.open_file_dialog();
+            if (result) {
+                tLog(`📂 경로 선택 완료: ${result.folderPath} (영역: ${side})`);
+                finalizePathAndRender(result, side);
+            }
+        } finally {
+            isOpenDialogActive = false;
         }
     } else {
         tLog("⚠️ pywebview API를 찾을 수 없습니다.");
@@ -1647,22 +1655,401 @@ function applySeamlessEngineAll() {
 
 
 
+// ============================================================
+//  초고화질 성능 최적화: 해상도 분기 + 선디코딩 + 히스테리시스 LRU 가상화
+// ============================================================
+const THUMB_TARGET_WIDTH = 200;
+const VIRTUAL_MAX_DECODED_BYTES = 512 * 1024 * 1024; // ~512MB RGBA 비트맵 예산 (초장문 10000px+ 대응)
+const VIRTUAL_PREFETCH_AHEAD = 8;
+const VIRTUAL_PREFETCH_BEHIND = 3;
+const VIRTUAL_UNLOAD_MARGIN = 15; // ±15장 이내는 언로드하지 않음 (히스테리시스)
+const VIRTUAL_CONCURRENCY = 6;
+
+function buildMediaUrl(baseUrl, targetWidth) {
+    if (!baseUrl || !baseUrl.startsWith('/local-media/')) return baseUrl || '';
+    if (targetWidth && targetWidth > 0) {
+        return `${baseUrl}?w=${Math.round(targetWidth)}`;
+    }
+    return baseUrl;
+}
+
+function getDisplayTargetWidth() {
+    if (body.classList.contains('view-mode-original')) return 0; // 원본 모드
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const baseW = Math.max(window.innerWidth || 1200, 800);
+    return Math.min(2000, Math.max(1200, Math.round(baseW * dpr)));
+}
+
+function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoadGen, onInitialSettled) {
+    if (vContainer._virtualizer && typeof vContainer._virtualizer.destroy === 'function') {
+        vContainer._virtualizer.destroy();
+    }
+
+    const isRight = vContainer === containerRight;
+    const loadedMap = new Map(); // index -> { item, estBytes, lastUsed }
+    let totalLoadedBytes = 0;
+    let activeCount = 0;
+    let visibleLoadingCount = 0;
+    let destroyed = false;
+    let lastScrollPos = 0;
+    let scrollDir = 1; // +1: 아래/오른쪽, -1: 위/왼쪽
+    let rafId = 0;
+    let initialDone = false;
+    const urlCache = new Map(); // index -> baseUrl
+
+    async function resolveBaseUrl(item) {
+        if (urlCache.has(item.index)) return urlCache.get(item.index);
+        if (!window.pywebview || !window.pywebview.api) return '';
+        const baseUrl = await window.pywebview.api.get_image_data(item.file.rawPath);
+        if (baseUrl) urlCache.set(item.index, baseUrl);
+        return baseUrl || '';
+    }
+
+    function isStitchedProtected(wrapper) {
+        return wrapper.style.display === 'none' || !!wrapper.querySelector('.seamless-canvas');
+    }
+
+    function getScrollPos() {
+        if (isRight) return containerRight ? containerRight.scrollTop : 0;
+        if (isCompareMode) return container ? container.scrollTop : 0;
+        if (isHorizontalMode || isTwoPageMode) return container ? container.scrollLeft : 0;
+        return window.pageYOffset || document.documentElement.scrollTop || 0;
+    }
+
+    function findVisibleRange() {
+        const total = items.length;
+        if (total === 0) return [0, -1];
+        const isHoriz = !isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode);
+        const vpRect = (isRight && containerRight)
+            ? containerRight.getBoundingClientRect()
+            : ((isCompareMode || isHoriz) && container
+                ? container.getBoundingClientRect()
+                : { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth });
+
+        let first = -1;
+        let last = -1;
+        for (let i = 0; i < total; i++) {
+            const w = items[i].wrapper;
+            if (w.style.display === 'none') continue;
+            const r = w.getBoundingClientRect();
+            const inView = isHoriz
+                ? (r.right >= vpRect.left - 300 && r.left <= vpRect.right + 300)
+                : (r.bottom >= vpRect.top - 1500 && r.top <= vpRect.bottom + 1500);
+            if (inView) {
+                if (first === -1) first = i;
+                last = i;
+            } else if (first !== -1) {
+                break;
+            }
+        }
+        if (first === -1) return [0, Math.min(total - 1, 2)];
+        return [first, last];
+    }
+
+    function evictLRU(visStart, visEnd) {
+        if (totalLoadedBytes <= VIRTUAL_MAX_DECODED_BYTES) return;
+        const candidates = [];
+        for (const [idx, entry] of loadedMap.entries()) {
+            if (idx >= visStart - VIRTUAL_UNLOAD_MARGIN && idx <= visEnd + VIRTUAL_UNLOAD_MARGIN) continue;
+            if (isStitchedProtected(entry.item.wrapper)) continue;
+            candidates.push([idx, entry]);
+        }
+        candidates.sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+
+        for (const [idx, entry] of candidates) {
+            if (totalLoadedBytes <= VIRTUAL_MAX_DECODED_BYTES * 0.8) break;
+            const { wrapper, img } = entry.item;
+            // 언로드 전 비율을 고정해 레이아웃 점프(Reflow) 방지
+            const nw = parseInt(img.dataset.origWidth || '0', 10) || img.naturalWidth;
+            const nh = parseInt(img.dataset.origHeight || '0', 10) || img.naturalHeight;
+            if (nw > 0 && nh > 0) {
+                const ar = `${nw} / ${nh}`;
+                img.style.aspectRatio = ar;
+                if (!(!isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode))) {
+                    wrapper.style.aspectRatio = ar;
+                }
+            }
+            img.style.visibility = 'hidden';
+            img.removeAttribute('src');
+            wrapper.dataset.loadState = 'unloaded';
+            wrapper.dataset.loadedWidth = '';
+            totalLoadedBytes = Math.max(0, totalLoadedBytes - entry.estBytes);
+            loadedMap.delete(idx);
+        }
+    }
+
+    async function loadPage(item, targetW, isVisiblePriority, onDone) {
+        const { wrapper, img } = item;
+        if (destroyed || window[loadGenKey] !== myLoadGen) {
+            onDone();
+            return;
+        }
+        wrapper.dataset.loadState = 'loading';
+        activeCount++;
+        if (isVisiblePriority) visibleLoadingCount++;
+        try {
+            const baseUrl = await resolveBaseUrl(item);
+            if (destroyed || window[loadGenKey] !== myLoadGen || !baseUrl) {
+                wrapper.classList.remove('skeleton');
+                wrapper.dataset.loadState = baseUrl ? 'pending' : 'failed';
+                return;
+            }
+            const url = buildMediaUrl(baseUrl, targetW);
+            // 실제 DOM <img>에 직접 선디코딩(img.decode)하여 WebKit GPU 텍스처까지 진입 전에 준비
+            img.decoding = 'async';
+            img.style.visibility = '';
+            if (img.getAttribute('src') !== url) {
+                img.src = url;
+            }
+            await new Promise((resolve) => {
+                if (typeof img.decode === 'function') {
+                    img.decode().then(resolve).catch(resolve);
+                } else if (img.complete) {
+                    resolve();
+                } else {
+                    img.onload = resolve;
+                    img.onerror = resolve;
+                }
+            });
+            if (destroyed || window[loadGenKey] !== myLoadGen) return;
+
+            const natW = img.naturalWidth || parseInt(img.dataset.origWidth || '0', 10);
+            const natH = img.naturalHeight || parseInt(img.dataset.origHeight || '0', 10);
+            if (natW > 0 && natH > 0) {
+                if (!img.dataset.origWidth) img.dataset.origWidth = String(natW);
+                if (!img.dataset.origHeight) img.dataset.origHeight = String(natH);
+                img.dataset.ratio = String(natH / natW);
+                const ar = `${natW} / ${natH}`;
+                img.style.aspectRatio = ar;
+                if (!(!isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode))) {
+                    wrapper.style.aspectRatio = ar;
+                }
+            }
+            applyOriginalZoomToImage(img);
+            applyHorizontalFitZoomToImage(img);
+            wrapper.classList.remove('skeleton');
+            wrapper.classList.add('loaded');
+            wrapper.dataset.loadState = 'loaded';
+            wrapper.dataset.loadedWidth = String(targetW);
+
+            const estBytes = Math.max(1, (img.naturalWidth || natW || 1200) * (img.naturalHeight || natH || 1600) * 4);
+            const prev = loadedMap.get(item.index);
+            if (prev) totalLoadedBytes = Math.max(0, totalLoadedBytes - prev.estBytes);
+            loadedMap.set(item.index, { item, estBytes, lastUsed: performance.now() });
+            totalLoadedBytes += estBytes;
+        } catch (err) {
+            console.error("이미지 로드 오류:", err);
+            wrapper.classList.remove('skeleton');
+            wrapper.dataset.loadState = 'failed';
+        } finally {
+            activeCount--;
+            if (isVisiblePriority) visibleLoadingCount = Math.max(0, visibleLoadingCount - 1);
+            onDone();
+        }
+    }
+
+    function schedulePump() {
+        if (destroyed || window[loadGenKey] !== myLoadGen) return;
+
+        const [visStart, visEnd] = findVisibleRange();
+        const targetW = getDisplayTargetWidth();
+        const now = performance.now();
+
+        // 현재 보이는 영역의 LRU 타임스탬프 갱신
+        for (let i = visStart; i <= visEnd; i++) {
+            const entry = loadedMap.get(i);
+            if (entry) entry.lastUsed = now;
+        }
+
+        // 우선순위 목록 생성: 현재 뷰포트 -> 진행 방향 앞쪽 -> 뒤쪽
+        const order = [];
+        const seen = new Set();
+        const pushIdx = (idx, isVis) => {
+            if (idx < 0 || idx >= items.length || seen.has(idx)) return;
+            seen.add(idx);
+            order.push({ idx, isVis });
+        };
+        for (let i = visStart; i <= visEnd; i++) pushIdx(i, true);
+        if (scrollDir >= 0) {
+            for (let d = 1; d <= VIRTUAL_PREFETCH_AHEAD; d++) pushIdx(visEnd + d, false);
+            for (let d = 1; d <= VIRTUAL_PREFETCH_BEHIND; d++) pushIdx(visStart - d, false);
+        } else {
+            for (let d = 1; d <= VIRTUAL_PREFETCH_AHEAD; d++) pushIdx(visStart - d, false);
+            for (let d = 1; d <= VIRTUAL_PREFETCH_BEHIND; d++) pushIdx(visEnd + d, false);
+        }
+
+        const needsLoad = (item) => {
+            const st = item.wrapper.dataset.loadState;
+            if (st === 'loading') return false;
+            if (st === 'loaded' && item.wrapper.dataset.loadedWidth === String(targetW)) return false;
+            return true;
+        };
+
+        let started = false;
+        for (const { idx, isVis } of order) {
+            // 현재 화면에 보이는 페이지는 프리패치가 슬롯을 채워도 즉시 2슬롯까지 버스트 허용
+            const limit = isVis ? (VIRTUAL_CONCURRENCY + 2) : VIRTUAL_CONCURRENCY;
+            if (activeCount >= limit) {
+                if (!isVis) break;
+                continue;
+            }
+            const item = items[idx];
+            if (!needsLoad(item)) continue;
+            started = true;
+            loadPage(item, targetW, isVis, () => {
+                if (!initialDone) {
+                    const [vs, ve] = findVisibleRange();
+                    let allVisLoaded = true;
+                    for (let k = vs; k <= ve; k++) {
+                        if (items[k].wrapper.dataset.loadState !== 'loaded' && items[k].wrapper.dataset.loadState !== 'failed') {
+                            allVisLoaded = false;
+                            break;
+                        }
+                    }
+                    if (allVisLoaded) {
+                        initialDone = true;
+                        if (typeof onInitialSettled === 'function') onInitialSettled();
+                    }
+                }
+                const [vs2, ve2] = findVisibleRange();
+                evictLRU(vs2, ve2);
+                schedulePump();
+                pumpThumbQueue();
+            });
+        }
+
+        if (!started && !initialDone && activeCount === 0) {
+            initialDone = true;
+            if (typeof onInitialSettled === 'function') onInitialSettled();
+            pumpThumbQueue();
+        }
+    }
+
+    function onScroll() {
+        if (destroyed || rafId) return;
+        rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            const cur = getScrollPos();
+            if (cur !== lastScrollPos) {
+                scrollDir = cur > lastScrollPos ? 1 : -1;
+                lastScrollPos = cur;
+            }
+            schedulePump();
+        });
+    }
+
+    // 사이드바 썸네일 지연 로드: 현재 보이는 메인 페이지 로딩이 없을 때 동시성 6개 큐로 빠르게 로드
+    const THUMB_CONCURRENCY = 6;
+    const thumbQueue = [];
+    let activeThumbLoads = 0;
+
+    function pumpThumbQueue() {
+        if (destroyed || !initialDone || visibleLoadingCount > 0 || window[loadGenKey] !== myLoadGen) return;
+        while (activeThumbLoads < THUMB_CONCURRENCY && thumbQueue.length > 0 && visibleLoadingCount === 0) {
+            const item = thumbQueue.shift();
+            if (!item || !item.thumbImg || item.thumbImg.dataset.thumbLoaded === 'done') continue;
+            activeThumbLoads++;
+            resolveBaseUrl(item).then((baseUrl) => {
+                if (destroyed || window[loadGenKey] !== myLoadGen || !baseUrl) {
+                    activeThumbLoads--;
+                    pumpThumbQueue();
+                    return;
+                }
+                const tImg = item.thumbImg;
+                tImg.decoding = 'async';
+                const done = () => {
+                    tImg.dataset.thumbLoaded = 'done';
+                    tImg.onload = null;
+                    tImg.onerror = null;
+                    activeThumbLoads--;
+                    pumpThumbQueue();
+                };
+                tImg.onload = done;
+                tImg.onerror = done;
+                tImg.src = buildMediaUrl(baseUrl, THUMB_TARGET_WIDTH);
+            }).catch(() => {
+                activeThumbLoads--;
+                pumpThumbQueue();
+            });
+        }
+    }
+
+    let thumbObserver = null;
+    if (!isRight && navSidebar) {
+        thumbObserver = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                const idx = parseInt(entry.target.dataset.idx || '-1', 10);
+                const item = items[idx];
+                if (!item || !item.thumbImg || item.thumbImg.dataset.thumbLoaded) continue;
+                item.thumbImg.dataset.thumbLoaded = 'queued';
+                thumbObserver.unobserve(entry.target);
+                thumbQueue.push(item);
+            }
+            pumpThumbQueue();
+        }, { root: navSidebar, rootMargin: '200px 400px' });
+
+        items.forEach((item) => {
+            if (item.thumbItem) thumbObserver.observe(item.thumbItem);
+        });
+    }
+
+    const scrollTarget = isRight ? containerRight : (isCompareMode || isHorizontalMode || isTwoPageMode ? container : window);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    if (vContainer) vContainer.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+
+    const api = {
+        pump: schedulePump,
+        refreshForViewMode: () => schedulePump(),
+        destroy: () => {
+            destroyed = true;
+            if (rafId) cancelAnimationFrame(rafId);
+            window.removeEventListener('scroll', onScroll);
+            if (vContainer) vContainer.removeEventListener('scroll', onScroll);
+            window.removeEventListener('resize', onScroll);
+            if (thumbObserver) thumbObserver.disconnect();
+            loadedMap.clear();
+        }
+    };
+    vContainer._virtualizer = api;
+    schedulePump();
+    return api;
+}
+
+function refreshLoadedImagesForViewMode() {
+    if (container && container._virtualizer) container._virtualizer.refreshForViewMode();
+    if (containerRight && containerRight._virtualizer) containerRight._virtualizer.refreshForViewMode();
+}
+
 // 3. 파이썬에 전달할 순수 경로만 정리하는 함수
 function finalizePathAndRender(result, side = 'left') {
     if (side === 'left') {
         addToRecentHistory(result);
     }
-    const { folderPath, files, isZip, zipPath, fullPaths } = result;
+    const { folderPath, files, isZip, zipPath, fullPaths, dimensions } = result;
 
     let fileObjects;
     if (fullPaths && fullPaths.length === files.length) {
         fileObjects = files.map((fileName, idx) => {
-            return { name: fileName, rawPath: fullPaths[idx] };
+            const dim = dimensions && dimensions[idx];
+            return {
+                name: fileName,
+                rawPath: fullPaths[idx],
+                origWidth: dim ? dim.w : 0,
+                origHeight: dim ? dim.h : 0
+            };
         });
     } else {
-        fileObjects = files.map(fileName => {
+        fileObjects = files.map((fileName, idx) => {
             const fullPath = isZip ? `${zipPath}::${fileName}` : `${folderPath}/${fileName}`;
-            return { name: fileName, rawPath: fullPath };
+            const dim = dimensions && dimensions[idx];
+            return {
+                name: fileName,
+                rawPath: fullPath,
+                origWidth: dim ? dim.w : 0,
+                origHeight: dim ? dim.h : 0
+            };
         });
     }
 
@@ -1763,14 +2150,26 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
         img.className = 'viewer-image'; 
         img.draggable = false;
         img.decoding = 'async';
+        if (file.origWidth > 0 && file.origHeight > 0) {
+            img.dataset.origWidth = String(file.origWidth);
+            img.dataset.origHeight = String(file.origHeight);
+            img.dataset.ratio = String(file.origHeight / file.origWidth);
+            const ar = `${file.origWidth} / ${file.origHeight}`;
+            img.style.aspectRatio = ar;
+            if (!(!isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode))) {
+                wrapper.style.aspectRatio = ar;
+            }
+        }
+        wrapper.dataset.loadState = 'pending';
         
         wrapper.appendChild(img);
         vContainer.appendChild(wrapper);
 
         let thumbImg = null;
+        let thumbItem = null;
         // [B] 사이드바 썸네일 틀 생성 (좌측 화면만 썸네일 생성)
         if (!isRight && navSidebar) {
-            const thumbItem = document.createElement('div');
+            thumbItem = document.createElement('div');
             thumbItem.className = 'nav-thumb-item';
             thumbItem.id = `thumb-${index}`;
             thumbItem.dataset.idx = index;
@@ -1834,70 +2233,33 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
             };
         }
 
-        // [C] 파이썬/Go API를 동시성 제한(12개씩) 큐로 호출하여 진행률 반영
-        if (window.pywebview && window.pywebview.api) {
-            pendingLoads.push(() => new Promise((resolve) => {
-                if (window[loadGenKey] !== myLoadGen) {
-                    resolve();
-                    return;
-                }
-                window.pywebview.api.get_image_data(file.rawPath).then(dataUrl => {
-                    if (window[loadGenKey] !== myLoadGen) {
-                        resolve();
-                        return;
-                    }
-                    if (dataUrl) {
-                        let settled = false;
-                        const finish = () => {
-                            if (settled) return;
-                            settled = true;
-                            markImageSettled();
-                            resolve();
-                        };
-                        img.onload = () => {
-                            if (img.naturalWidth > 0) {
-                                img.dataset.ratio = img.naturalHeight / img.naturalWidth;
-                                img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
-                            }
-                            applyOriginalZoomToImage(img);
-                            wrapper.classList.remove('skeleton');
-                            wrapper.classList.add('loaded');
-                            finish();
-                        };
-                        img.onerror = () => {
-                            wrapper.classList.remove('skeleton');
-                            finish();
-                        };
-                        img.src = dataUrl;
-                        if (thumbImg) thumbImg.src = dataUrl;
-                    } else {
-                        wrapper.classList.remove('skeleton');
-                        markImageSettled();
-                        resolve();
-                    }
-                }).catch(err => {
-                    console.error("이미지 로드 오류:", err);
-                    wrapper.classList.remove('skeleton');
-                    markImageSettled();
-                    resolve();
-                });
-            }));
-        }
+        // [C] 뷰포트 기반 선디코딩·LRU 가상화 대상에 등록
+        pendingLoads.push({ index, file, wrapper, img, thumbImg, thumbItem });
 
         processedCount++;
     }
 
-    if (pendingLoads.length > 0) {
-        const concurrency = Math.min(12, pendingLoads.length);
-        let cursor = 0;
-        for (let w = 0; w < concurrency; w++) {
-            (async () => {
-                while (cursor < pendingLoads.length && window[loadGenKey] === myLoadGen) {
-                    const task = pendingLoads[cursor++];
-                    await task();
+    if (pendingLoads.length > 0 && window.pywebview && window.pywebview.api) {
+        createImageVirtualizer(vContainer, navSidebar, pendingLoads, loadGenKey, myLoadGen, () => {
+            if (window[loadGenKey] !== myLoadGen) return;
+            if (loaderBar) {
+                loaderBar.style.width = '100%';
+            }
+            applySeamlessEngine(vContainer);
+            setTimeout(() => {
+                if (window[loadGenKey] !== myLoadGen) return;
+                if (loaderBar) loaderBar.style.opacity = '0';
+                applySeamlessEngine(vContainer);
+                updateMinimapViewportIndicator();
+
+                if (isRight && isCompareMode && container && containerRight) {
+                    const leftScrollHeight = container.scrollHeight - container.clientHeight;
+                    const leftPercent = leftScrollHeight > 0 ? (container.scrollTop / leftScrollHeight) : 0;
+                    const rightScrollHeight = containerRight.scrollHeight - containerRight.clientHeight;
+                    containerRight.scrollTop = rightScrollHeight * leftPercent;
                 }
-            })();
-        }
+            }, 250);
+        });
     }
 
     if (!isRight) {
@@ -1920,8 +2282,14 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
         }
         setupScrollObserver();
         checkResumeHistory(currentFileKey);
+        if (vContainer._virtualizer) {
+            requestAnimationFrame(() => vContainer._virtualizer && vContainer._virtualizer.pump());
+        }
     } else {
         containerRight.classList.add('has-images-right');
+        if (vContainer._virtualizer) {
+            requestAnimationFrame(() => vContainer._virtualizer && vContainer._virtualizer.pump());
+        }
     }
 }
 
@@ -2484,6 +2852,7 @@ document.getElementById('btn-fit').onclick = () => {
     window.pywebview.api.save_settings({ app: { viewMode: 'fit' } });
     body.offsetHeight;
     restoreGlobalScrollAnchor(savedAnchor);
+    refreshLoadedImagesForViewMode();
     setTimeout(updateMinimapViewportIndicator, 50);
 };
 document.getElementById('btn-original').onclick = () => {
@@ -2497,6 +2866,7 @@ document.getElementById('btn-original').onclick = () => {
     window.pywebview.api.save_settings({ app: { viewMode: 'original' } });
     body.offsetHeight;
     restoreGlobalScrollAnchor(savedAnchor);
+    refreshLoadedImagesForViewMode();
     setTimeout(updateMinimapViewportIndicator, 50);
 };
 // ============================================================
@@ -2709,14 +3079,16 @@ function showZoomHud(percent, modeLabel) {
 
 function applyHorizontalFitZoomToImage(img) {
     if (!img) return;
+    const nw = parseInt(img.dataset.origWidth || '0', 10) || img.naturalWidth;
+    const nh = parseInt(img.dataset.origHeight || '0', 10) || img.naturalHeight;
     const isHorizOrTwo = (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) && !isCompareMode;
-    if (!body.classList.contains('view-mode-original') && isHorizOrTwo && currentFitZoomPercent !== 100 && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    if (!body.classList.contains('view-mode-original') && isHorizOrTwo && currentFitZoomPercent !== 100 && nw > 0 && nh > 0) {
         const page = img.closest('.webtoon-page');
         const availW = page ? page.clientWidth : window.innerWidth;
         const availH = page ? page.clientHeight : window.innerHeight;
         if (availW > 0 && availH > 0) {
-            const fitRatio = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
-            const targetWidth = Math.max(1, Math.round(img.naturalWidth * fitRatio * (currentFitZoomPercent / 100)));
+            const fitRatio = Math.min(availW / nw, availH / nh);
+            const targetWidth = Math.max(1, Math.round(nw * fitRatio * (currentFitZoomPercent / 100)));
             img.style.setProperty('width', `${targetWidth}px`, 'important');
             return;
         }
@@ -2734,8 +3106,9 @@ function syncFitZoomState(percent) {
 
 function applyOriginalZoomToImage(img) {
     if (!img) return;
-    if (body.classList.contains('view-mode-original') && currentOriginalZoomPercent !== 100 && img.naturalWidth > 0) {
-        const targetWidth = Math.max(1, Math.round(img.naturalWidth * (currentOriginalZoomPercent / 100)));
+    const nw = parseInt(img.dataset.origWidth || '0', 10) || img.naturalWidth;
+    if (body.classList.contains('view-mode-original') && currentOriginalZoomPercent !== 100 && nw > 0) {
+        const targetWidth = Math.max(1, Math.round(nw * (currentOriginalZoomPercent / 100)));
         img.style.setProperty('width', `${targetWidth}px`, 'important');
     } else {
         img.style.removeProperty('width');
@@ -4405,18 +4778,23 @@ function updateSelectionBadgeText(left, top, width, height) {
     }
     const activeCont = activeDragContainer || container || document.body;
     const pages = Array.from(activeCont.querySelectorAll('.webtoon-page'));
-    let scaleRatio = 1;
+    let scaleX = 1;
+    let scaleY = 1;
     for (const p of pages) {
         const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
-        if (!img || !img.offsetWidth) continue;
+        if (!img) continue;
         const r = img.getBoundingClientRect();
-        if (r.bottom > top && r.top < top + height) {
-            scaleRatio = (img.naturalWidth || img.width) / img.offsetWidth;
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (r.right > left && r.left < left + width && r.bottom > top && r.top < top + height) {
+            const origW = parseInt(img.dataset.origWidth || '0', 10) || img.naturalWidth || img.width;
+            const origH = parseInt(img.dataset.origHeight || '0', 10) || img.naturalHeight || img.height;
+            scaleX = origW / r.width;
+            scaleY = origH / r.height;
             break;
         }
     }
-    const pxW = Math.max(1, Math.round(width * scaleRatio));
-    const pxH = Math.max(1, Math.round(height * scaleRatio));
+    const pxW = Math.max(1, Math.round(width * scaleX));
+    const pxH = Math.max(1, Math.round(height * scaleY));
     let ratioTag = '';
     if (selectedCropRatio === 'custom') {
         ratioTag = ` (${customCropW}:${customCropH})`;
@@ -4981,9 +5359,43 @@ function getScrollOffset(targetContainer) {
             y: targetContainer.scrollTop
         };
     }
+    if (!isCompareMode && (isHorizontalMode || isTwoPageMode) && container) {
+        return {
+            x: container.scrollLeft,
+            y: container.scrollTop
+        };
+    }
     return {
         x: window.scrollX || window.pageXOffset || 0,
         y: window.scrollY || window.pageYOffset || 0
+    };
+}
+
+function getCaptureBoundsFromPages(activeCont, pagesRects) {
+    if (!pagesRects || pagesRects.length === 0) {
+        return { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
+    }
+    const isHorizLayout = !isCompareMode && (isHorizontalMode || isTwoPageMode);
+    if (isHorizLayout && activeCont && activeCont.getBoundingClientRect) {
+        const vp = activeCont.getBoundingClientRect();
+        const visibleRects = pagesRects.filter(r =>
+            r.width > 0 && r.height > 0 &&
+            r.right > vp.left + 1 && r.left < vp.right - 1 &&
+            r.bottom > vp.top + 1 && r.top < vp.bottom - 1
+        );
+        const targetRects = visibleRects.length > 0 ? visibleRects : pagesRects;
+        return {
+            left: Math.max(vp.left, Math.min(...targetRects.map(r => r.left))),
+            right: Math.min(vp.right, Math.max(...targetRects.map(r => r.right))),
+            top: Math.max(vp.top, Math.min(...targetRects.map(r => r.top))),
+            bottom: Math.min(vp.bottom, Math.max(...targetRects.map(r => r.bottom)))
+        };
+    }
+    return {
+        left: Math.min(...pagesRects.map(r => r.left)),
+        right: Math.max(...pagesRects.map(r => r.right)),
+        top: Math.min(...pagesRects.map(r => r.top)),
+        bottom: Math.max(...pagesRects.map(r => r.bottom))
     };
 }
 
@@ -4999,29 +5411,15 @@ function getImageBounds(targetContainer) {
         const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
         return img ? img.getBoundingClientRect() : p.getBoundingClientRect();
     });
-    return {
-        left: Math.min(...pagesRects.map(r => r.left)),
-        right: Math.max(...pagesRects.map(r => r.right)),
-        top: Math.min(...pagesRects.map(r => r.top)),
-        bottom: Math.max(...pagesRects.map(r => r.bottom))
-    };
+    return getCaptureBoundsFromPages(activeCont, pagesRects);
 }
 
 function updateSelectionBox() {
     if (!(isSelecting && cropStep === 'drag') && !(isPolyActive && polyStep === 'drag')) return;
     
-    let currentScrollLeft = 0;
-    let currentScrollTop = 0;
-    
-    if (isCompareMode) {
-        if (activeDragContainer) {
-            currentScrollLeft = activeDragContainer.scrollLeft;
-            currentScrollTop = activeDragContainer.scrollTop;
-        }
-    } else {
-        currentScrollLeft = window.scrollX || window.pageXOffset;
-        currentScrollTop = window.scrollY || window.pageYOffset;
-    }
+    const curScroll = getScrollOffset(activeDragContainer);
+    const currentScrollLeft = curScroll.x;
+    const currentScrollTop = curScroll.y;
     
     const deltaScrollX = currentScrollLeft - startScrollLeft;
     const deltaScrollY = currentScrollTop - startScrollTop;
@@ -5399,13 +5797,12 @@ window.addEventListener('mousedown', (e) => {
     if (isCompareMode) {
         activeDragContainer = (containerRight && e.clientX >= containerRight.getBoundingClientRect().left)
             ? containerRight : container;
-        startScrollLeft = activeDragContainer ? activeDragContainer.scrollLeft : 0;
-        startScrollTop = activeDragContainer ? activeDragContainer.scrollTop : 0;
     } else {
         activeDragContainer = null;
-        startScrollLeft = window.scrollX || window.pageXOffset;
-        startScrollTop = window.scrollY || window.pageYOffset;
     }
+    const startScroll = getScrollOffset(activeDragContainer);
+    startScrollLeft = startScroll.x;
+    startScrollTop = startScroll.y;
     
     selectionBox.style.left = `${startX}px`;
     selectionBox.style.top = `${startY}px`;
@@ -5847,11 +6244,11 @@ async function captureHighRes(rect, type) {
             const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
             return img ? img.getBoundingClientRect() : p.getBoundingClientRect();
         });
-        const minLeft = Math.min(...pagesRects.map(r => r.left));
-        const maxRight = Math.max(...pagesRects.map(r => r.right));
-
-        const minTop = Math.min(...pagesRects.map(r => r.top));
-        const maxBottom = Math.max(...pagesRects.map(r => r.bottom));
+        const imgBounds = getCaptureBoundsFromPages(captureContainer, pagesRects);
+        const minLeft = imgBounds.left;
+        const maxRight = imgBounds.right;
+        const minTop = imgBounds.top;
+        const maxBottom = imgBounds.bottom;
 
         // 1. 영역 보정 (배경 제외 및 화면 범위 제한)
         const finalLeft = Math.max(rect.left, minLeft);
@@ -5871,17 +6268,96 @@ async function captureHighRes(rect, type) {
             const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
             if (!img) return false;
             const r = img.getBoundingClientRect();
-            return r.bottom > finalTop && r.top < finalBottom;
+            return r.right > finalLeft && r.left < finalRight && r.bottom > finalTop && r.top < finalBottom;
         }) || pages[0];
         
         const firstVisibleImg = firstVisiblePage.querySelector('.seamless-canvas') || firstVisiblePage.querySelector('.viewer-image');
-        const firstNw = firstVisibleImg ? (firstVisibleImg.naturalWidth || firstVisibleImg.width) : 1;
-        const scaleRatio = firstVisibleImg && firstVisibleImg.offsetWidth ? (firstNw / firstVisibleImg.offsetWidth) : 1;
-        
-        // 3. 캔버스 준비
+        const firstRect = firstVisibleImg ? firstVisibleImg.getBoundingClientRect() : null;
+        const firstNw = firstVisibleImg
+            ? (parseInt(firstVisibleImg.dataset.origWidth || '0', 10) || firstVisibleImg.naturalWidth || firstVisibleImg.width)
+            : 1;
+        const firstNh = firstVisibleImg
+            ? (parseInt(firstVisibleImg.dataset.origHeight || '0', 10) || firstVisibleImg.naturalHeight || firstVisibleImg.height)
+            : 1;
+        const scaleRatioX = firstRect && firstRect.width > 0 ? (firstNw / firstRect.width) : 1;
+        const scaleRatioY = firstRect && firstRect.height > 0 ? (firstNh / firstRect.height) : scaleRatioX;
+        const scaleRatio = scaleRatioX;
+
+        const outWidth = Math.max(1, Math.round(finalWidth * scaleRatioX));
+        const outHeight = Math.max(1, Math.round(finalHeight * scaleRatioY));
+        const format = currentCaptureFormat || "png";
+        const now = new Date();
+        const timestamp = now.toISOString().slice(0,10).replace(/-/g,'') + "_" + 
+                          now.getHours().toString().padStart(2,'0') + 
+                          now.getMinutes().toString().padStart(2,'0') + 
+                          now.getSeconds().toString().padStart(2,'0');
+        const fileExt = format === "jpeg" ? "jpg" : format;
+        const filename = `Webtoon_${type}_${timestamp}.${fileExt}`;
+
+        // 3-A. 백엔드 원본 직접 크롭 경로 (표시용 리사이즈 상태에서도 100% 원본 화질 + 캔버스 크기 한계 회피)
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.capture_original_region === 'function') {
+            const slices = [];
+            let canUseBackend = true;
+            for (let i = 0; i < pages.length; i++) {
+                const page = pages[i];
+                const pRect = pagesRects[i];
+                const intersectTop = Math.max(finalTop, pRect.top);
+                const intersectBottom = Math.min(finalBottom, pRect.bottom);
+                const intersectLeft = Math.max(finalLeft, pRect.left);
+                const intersectRight = Math.min(finalRight, pRect.right);
+                if (intersectTop >= intersectBottom || intersectLeft >= intersectRight) continue;
+
+                if (page.querySelector('.seamless-canvas') || !page.dataset.rawPath) {
+                    canUseBackend = false;
+                    break;
+                }
+                const imgEl = page.querySelector('.viewer-image');
+                if (!imgEl || pRect.width <= 0 || pRect.height <= 0) continue;
+
+                const relX = Math.max(0, finalLeft - pRect.left);
+                const relY = intersectTop - pRect.top;
+                const clampedLeft = Math.max(finalLeft, pRect.left);
+                const clampedRight = Math.min(finalRight, pRect.right);
+                const relW = clampedRight - clampedLeft;
+                const relH = intersectBottom - intersectTop;
+                if (relW <= 0 || relH <= 0) continue;
+
+                const destX = Math.round(Math.max(0, pRect.left - finalLeft) * scaleRatioX);
+                const destY = Math.round((intersectTop - finalTop) * scaleRatioY);
+                const destW = Math.round(relW * scaleRatioX);
+                const destH = Math.round((intersectBottom - finalTop) * scaleRatioY) - destY;
+                if (destW <= 0 || destH <= 0) continue;
+
+                slices.push({
+                    rawPath: page.dataset.rawPath,
+                    srcX: relX / pRect.width,
+                    srcY: relY / pRect.height,
+                    srcW: relW / pRect.width,
+                    srcH: relH / pRect.height,
+                    destX, destY, destW, destH
+                });
+            }
+
+            if (canUseBackend && slices.length > 0) {
+                const success = await window.pywebview.api.capture_original_region({
+                    width: outWidth,
+                    height: outHeight,
+                    format,
+                    filename,
+                    slices
+                });
+                if (success) {
+                    const msg = isCaptureClipboardEnabled ? "캡쳐 완료! (클립보드 복사됨)" : "캡쳐 완료!";
+                    showToast(msg, "camera");
+                    return;
+                }
+            }
+        }
+
+        // 3-B. 폴백: 프론트엔드 캔버스 캡처 (로컬 드래그 Blob / 심리스 캔버스용)
         const canvas = document.createElement('canvas');
-        canvas.width = Math.round(finalWidth * scaleRatio);
-        canvas.height = Math.round(finalHeight * scaleRatio);
+        canvas.width = outWidth;
+        canvas.height = outHeight;
         const ctx = canvas.getContext('2d');
 
         // 4. 원본 데이터 그리기
@@ -5890,8 +6366,10 @@ async function captureHighRes(rect, type) {
             const pRect = pagesRects[i];
             const intersectTop = Math.max(finalTop, pRect.top);
             const intersectBottom = Math.min(finalBottom, pRect.bottom);
+            const intersectLeft = Math.max(finalLeft, pRect.left);
+            const intersectRight = Math.min(finalRight, pRect.right);
             
-            if (intersectTop < intersectBottom) {
+            if (intersectTop < intersectBottom && intersectLeft < intersectRight) {
                 const imgEl = page.querySelector('.seamless-canvas') || page.querySelector('.viewer-image');
                 if (!imgEl || !imgEl.offsetWidth) continue;
 
@@ -5906,34 +6384,24 @@ async function captureHighRes(rect, type) {
 
                 const imgNw = imgEl.naturalWidth || imgEl.width;
                 const imgNh = imgEl.naturalHeight || imgEl.height;
-                const scaleX = imgNw / imgEl.offsetWidth;
-                const scaleY = imgNh / imgEl.offsetHeight;
+                const scaleX = imgNw / (pRect.width || imgEl.offsetWidth);
+                const scaleY = imgNh / (pRect.height || imgEl.offsetHeight);
                 const srcX = relX * scaleX;
                 const srcY = relY * scaleY;
                 const srcW = relW * scaleX;
                 const srcH = relH * scaleY;
 
-                const destX = Math.round(Math.max(0, pRect.left - finalLeft) * scaleRatio);
-                const destY = Math.round((intersectTop - finalTop) * scaleRatio);
-                const destW = Math.round(relW * scaleRatio);
-                const destH = Math.round((intersectBottom - finalTop) * scaleRatio) - destY;
+                const destX = Math.round(Math.max(0, pRect.left - finalLeft) * scaleRatioX);
+                const destY = Math.round((intersectTop - finalTop) * scaleRatioY);
+                const destW = Math.round(relW * scaleRatioX);
+                const destH = Math.round((intersectBottom - finalTop) * scaleRatioY) - destY;
 
                 ctx.drawImage(imgEl, srcX, srcY, srcW, srcH, destX, destY, destW, destH);
             }
         }
 
-        const format = currentCaptureFormat || "png";
         const mimeType = format === "jpeg" ? "image/jpeg" : `image/${format}`;
         const dataUrl = canvas.toDataURL(mimeType);
-        
-        const now = new Date();
-        const timestamp = now.toISOString().slice(0,10).replace(/-/g,'') + "_" + 
-                          now.getHours().toString().padStart(2,'0') + 
-                          now.getMinutes().toString().padStart(2,'0') + 
-                          now.getSeconds().toString().padStart(2,'0');
-        
-        const fileExt = format === "jpeg" ? "jpg" : format;
-        const filename = `Webtoon_${type}_${timestamp}.${fileExt}`;
 
         if (isCaptureClipboardEnabled) {
             copyDataUrlToClipboard(dataUrl);
@@ -5992,10 +6460,11 @@ async function capturePolygonHighRes(screenPoints, type = "Poly") {
             const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
             return img ? img.getBoundingClientRect() : p.getBoundingClientRect();
         });
-        const minLeft = Math.min(...pagesRects.map(r => r.left));
-        const maxRight = Math.max(...pagesRects.map(r => r.right));
-        const minTop = Math.min(...pagesRects.map(r => r.top));
-        const maxBottom = Math.max(...pagesRects.map(r => r.bottom));
+        const imgBounds = getCaptureBoundsFromPages(captureContainer, pagesRects);
+        const minLeft = imgBounds.left;
+        const maxRight = imgBounds.right;
+        const minTop = imgBounds.top;
+        const maxBottom = imgBounds.bottom;
 
         const finalLeft = Math.max(minX, minLeft);
         const finalRight = Math.min(maxX, maxRight);
@@ -6013,24 +6482,31 @@ async function capturePolygonHighRes(screenPoints, type = "Poly") {
             const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
             if (!img) return false;
             const r = img.getBoundingClientRect();
-            return r.bottom > finalTop && r.top < finalBottom;
+            return r.right > finalLeft && r.left < finalRight && r.bottom > finalTop && r.top < finalBottom;
         }) || pages[0];
         
         const firstVisibleImg = firstVisiblePage.querySelector('.seamless-canvas') || firstVisiblePage.querySelector('.viewer-image');
-        const firstNw = firstVisibleImg ? (firstVisibleImg.naturalWidth || firstVisibleImg.width) : 1;
-        const scaleRatio = firstVisibleImg && firstVisibleImg.offsetWidth ? (firstNw / firstVisibleImg.offsetWidth) : 1;
+        const firstRect = firstVisibleImg ? firstVisibleImg.getBoundingClientRect() : null;
+        const firstNw = firstVisibleImg
+            ? (parseInt(firstVisibleImg.dataset.origWidth || '0', 10) || firstVisibleImg.naturalWidth || firstVisibleImg.width)
+            : 1;
+        const firstNh = firstVisibleImg
+            ? (parseInt(firstVisibleImg.dataset.origHeight || '0', 10) || firstVisibleImg.naturalHeight || firstVisibleImg.height)
+            : 1;
+        const scaleRatioX = firstRect && firstRect.width > 0 ? (firstNw / firstRect.width) : 1;
+        const scaleRatioY = firstRect && firstRect.height > 0 ? (firstNh / firstRect.height) : scaleRatioX;
 
         const canvas = document.createElement('canvas');
-        canvas.width = Math.round(finalWidth * scaleRatio);
-        canvas.height = Math.round(finalHeight * scaleRatio);
+        canvas.width = Math.round(finalWidth * scaleRatioX);
+        canvas.height = Math.round(finalHeight * scaleRatioY);
         const ctx = canvas.getContext('2d');
 
         // [핵심] 4개 꼭짓점 다각형 클리핑 패스 적용 (외곽은 투명하게 처리됨)
         ctx.save();
         ctx.beginPath();
         screenPoints.forEach((p, idx) => {
-            const cx = (p.x - finalLeft) * scaleRatio;
-            const cy = (p.y - finalTop) * scaleRatio;
+            const cx = (p.x - finalLeft) * scaleRatioX;
+            const cy = (p.y - finalTop) * scaleRatioY;
             if (idx === 0) {
                 ctx.moveTo(cx, cy);
             } else {
@@ -6040,16 +6516,37 @@ async function capturePolygonHighRes(screenPoints, type = "Poly") {
         ctx.closePath();
         ctx.clip();
 
-        // 클리핑 영역 내에 고화질 웹툰 이미지 렌더링
+        // 클리핑 영역 내에 고화질 웹툰 이미지 렌더링 (표시용 리사이즈 상태면 해당 페이지만 원본 임시 로드)
         for (let i = 0; i < pages.length; i++) {
             const page = pages[i];
             const pRect = pagesRects[i];
             const intersectTop = Math.max(finalTop, pRect.top);
             const intersectBottom = Math.min(finalBottom, pRect.bottom);
+            const intersectLeft = Math.max(finalLeft, pRect.left);
+            const intersectRight = Math.min(finalRight, pRect.right);
             
-            if (intersectTop < intersectBottom) {
+            if (intersectTop < intersectBottom && intersectLeft < intersectRight) {
                 const imgEl = page.querySelector('.seamless-canvas') || page.querySelector('.viewer-image');
                 if (!imgEl || !imgEl.offsetWidth) continue;
+
+                let drawSource = imgEl;
+                if (imgEl.tagName === 'IMG' && page.dataset.rawPath && window.pywebview && window.pywebview.api &&
+                    (!imgEl.src || imgEl.src.includes('?w='))) {
+                    const origUrl = await window.pywebview.api.get_image_data(page.dataset.rawPath);
+                    if (origUrl) {
+                        const tmpImg = new Image();
+                        tmpImg.src = origUrl;
+                        await new Promise((resolve) => {
+                            if (typeof tmpImg.decode === 'function') {
+                                tmpImg.decode().then(resolve).catch(resolve);
+                            } else {
+                                tmpImg.onload = resolve;
+                                tmpImg.onerror = resolve;
+                            }
+                        });
+                        if (tmpImg.naturalWidth > 0) drawSource = tmpImg;
+                    }
+                }
 
                 const relX = Math.max(0, finalLeft - pRect.left);
                 const relY = intersectTop - pRect.top;
@@ -6060,21 +6557,21 @@ async function capturePolygonHighRes(screenPoints, type = "Poly") {
 
                 if (relW <= 0) continue;
 
-                const imgNw = imgEl.naturalWidth || imgEl.width;
-                const imgNh = imgEl.naturalHeight || imgEl.height;
-                const scaleX = imgNw / imgEl.offsetWidth;
-                const scaleY = imgNh / imgEl.offsetHeight;
+                const imgNw = drawSource.naturalWidth || drawSource.width;
+                const imgNh = drawSource.naturalHeight || drawSource.height;
+                const scaleX = imgNw / (pRect.width || imgEl.offsetWidth);
+                const scaleY = imgNh / (pRect.height || imgEl.offsetHeight);
                 const srcX = relX * scaleX;
                 const srcY = relY * scaleY;
                 const srcW = relW * scaleX;
                 const srcH = relH * scaleY;
 
-                const destX = Math.round(Math.max(0, pRect.left - finalLeft) * scaleRatio);
-                const destY = Math.round((intersectTop - finalTop) * scaleRatio);
-                const destW = Math.round(relW * scaleRatio);
-                const destH = Math.round((intersectBottom - finalTop) * scaleRatio) - destY;
+                const destX = Math.round(Math.max(0, pRect.left - finalLeft) * scaleRatioX);
+                const destY = Math.round((intersectTop - finalTop) * scaleRatioY);
+                const destW = Math.round(relW * scaleRatioX);
+                const destH = Math.round((intersectBottom - finalTop) * scaleRatioY) - destY;
 
-                ctx.drawImage(imgEl, srcX, srcY, srcW, srcH, destX, destY, destW, destH);
+                ctx.drawImage(drawSource, srcX, srcY, srcW, srcH, destX, destY, destW, destH);
             }
         }
         ctx.restore();

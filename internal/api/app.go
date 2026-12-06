@@ -28,6 +28,7 @@ type App struct {
 	updater    *updateState
 	launchMu   sync.Mutex
 	launchArgs []string
+	dialogMu   sync.Mutex
 }
 
 // NewApp constructs a new App instance.
@@ -192,13 +193,17 @@ func (a *App) SaveSettings(settings map[string]any) bool {
 }
 
 func (a *App) OpenFolderDialog() *OpenResult {
-	if a.ctx == nil {
+	if a.ctx == nil || !a.dialogMu.TryLock() {
 		return nil
 	}
-	folderPath, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title: "웹툰 폴더 선택",
-	})
-	if err != nil || folderPath == "" {
+	defer a.dialogMu.Unlock()
+
+	folderPath, err := openNativeFolderDialog(a.ctx, "웹툰 폴더 선택")
+	if err != nil {
+		fmt.Printf("[DIALOG] 폴더 선택 대화상자 오류: %v\n", err)
+		return nil
+	}
+	if folderPath == "" {
 		return nil
 	}
 	res, err := CollectFolderImages(folderPath)
@@ -210,23 +215,19 @@ func (a *App) OpenFolderDialog() *OpenResult {
 }
 
 func (a *App) OpenFileDialog() *OpenResult {
-	if a.ctx == nil {
+	if a.ctx == nil || !a.dialogMu.TryLock() {
 		return nil
 	}
-	files, err := wailsruntime.OpenMultipleFilesDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title: "이미지 / PSD / ZIP 파일 선택",
-		Filters: []wailsruntime.FileFilter{
-			{
-				DisplayName: "Image and Archive Files (*.jpg;*.jpeg;*.png;*.webp;*.psd;*.gif;*.bmp;*.zip;*.cbz)",
-				Pattern:     "*.jpg;*.jpeg;*.png;*.webp;*.psd;*.gif;*.bmp;*.zip;*.cbz",
-			},
-			{
-				DisplayName: "All Files (*.*)",
-				Pattern:     "*.*",
-			},
-		},
+	defer a.dialogMu.Unlock()
+
+	files, err := openNativeFilesDialog(a.ctx, "이미지 / PSD / ZIP 파일 선택", []string{
+		"jpg", "jpeg", "png", "webp", "psd", "gif", "bmp", "zip", "cbz",
 	})
-	if err != nil || len(files) == 0 {
+	if err != nil {
+		fmt.Printf("[DIALOG] 파일 선택 대화상자 오류: %v\n", err)
+		return nil
+	}
+	if len(files) == 0 {
 		return nil
 	}
 	return ProcessSelectedFiles(files)
@@ -259,12 +260,12 @@ func (a *App) OpenHistoryPath(targetPath string, isZip bool) *OpenResult {
 }
 
 func (a *App) SelectCaptureDir() string {
-	if a.ctx == nil {
+	if a.ctx == nil || !a.dialogMu.TryLock() {
 		return ""
 	}
-	folderPath, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title: "캡처 저장 폴더 선택",
-	})
+	defer a.dialogMu.Unlock()
+
+	folderPath, err := openNativeFolderDialog(a.ctx, "캡처 저장 폴더 선택")
 	if err != nil || folderPath == "" {
 		return ""
 	}
@@ -311,6 +312,14 @@ func (a *App) ConvertPsdData(dataStr string) string {
 func (a *App) SaveImage(dataURL, filename string) bool {
 	if err := SaveCaptureImage(dataURL, filename); err != nil {
 		fmt.Printf("저장 실패: %v\n", err)
+		return false
+	}
+	return true
+}
+
+func (a *App) CaptureOriginalRegion(req CaptureRegionRequest) bool {
+	if err := SaveCaptureRegion(req); err != nil {
+		fmt.Printf("원본 영역 캡처 실패: %v\n", err)
 		return false
 	}
 	return true
