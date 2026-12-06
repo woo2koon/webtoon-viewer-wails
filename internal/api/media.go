@@ -469,6 +469,18 @@ func MediaHandler() http.Handler {
 			}
 		}
 
+		stripY, stripH := 0, 0
+		if hStr := r.URL.Query().Get("h"); hStr != "" {
+			if parsedH, pErr := strconv.Atoi(hStr); pErr == nil && parsedH > 0 {
+				stripH = parsedH
+				if yStr := r.URL.Query().Get("y"); yStr != "" {
+					if parsedY, yErr := strconv.Atoi(yStr); yErr == nil && parsedY >= 0 {
+						stripY = parsedY
+					}
+				}
+			}
+		}
+
 		isZipEntry := strings.Contains(rawPath, "::")
 		var zipPath, internalPath, normPath, ext, cacheKey string
 		var localInfo os.FileInfo
@@ -495,8 +507,28 @@ func MediaHandler() http.Handler {
 			cacheKey = fmt.Sprintf("%s@%d:%d", normPath, info.ModTime().UnixNano(), info.Size())
 		}
 
-		// Fast-path: serve cached resized image without re-reading disk or ZIP.
-		if targetW > 0 {
+		// Fast-path: serve cached strip or resized image without re-reading disk or ZIP.
+		if stripH > 0 {
+			stripKey := fmt.Sprintf("%s|w=%d|y=%d|h=%d", cacheKey, targetW, stripY, stripH)
+			if cached, ct, ok := globalMediaCache.get(stripKey); ok {
+				w.Header().Set("Content-Type", ct)
+				w.Header().Set("Cache-Control", "private, max-age=300")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(cached)
+				return
+			}
+			// If decoded source is already in memory, slice directly without reading disk/ZIP again.
+			srcKey := fmt.Sprintf("%s|src|w=%d", cacheKey, targetW)
+			if _, ok := globalDecodedSourceCache.get(srcKey); ok {
+				if stripBytes, ct, sErr := sliceAndEncodeStrip(nil, ext, targetW, stripY, stripH, cacheKey); sErr == nil {
+					w.Header().Set("Content-Type", ct)
+					w.Header().Set("Cache-Control", "private, max-age=300")
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write(stripBytes)
+					return
+				}
+			}
+		} else if targetW > 0 {
 			fullKey := fmt.Sprintf("%s|w=%d", cacheKey, targetW)
 			if cached, ct, ok := globalMediaCache.get(fullKey); ok {
 				w.Header().Set("Content-Type", ct)
@@ -508,7 +540,7 @@ func MediaHandler() http.Handler {
 		}
 
 		// Streaming fast-path for original non-PSD local files (avoids loading huge files into heap).
-		if targetW == 0 && !isZipEntry && ext != ".psd" {
+		if targetW == 0 && stripH == 0 && !isZipEntry && ext != ".psd" {
 			f, openErr := os.Open(normPath)
 			if openErr != nil {
 				http.Error(w, "failed to open file", http.StatusInternalServerError)
@@ -532,6 +564,17 @@ func MediaHandler() http.Handler {
 			data, err = os.ReadFile(normPath)
 			if err != nil {
 				http.Error(w, "failed to read file", http.StatusInternalServerError)
+				return
+			}
+		}
+
+		if stripH > 0 {
+			stripBytes, ct, sErr := sliceAndEncodeStrip(data, ext, targetW, stripY, stripH, cacheKey)
+			if sErr == nil {
+				w.Header().Set("Content-Type", ct)
+				w.Header().Set("Cache-Control", "private, max-age=300")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(stripBytes)
 				return
 			}
 		}

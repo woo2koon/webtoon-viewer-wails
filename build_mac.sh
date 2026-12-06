@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-APP_VERSION="3.3.27"
+APP_VERSION="3.3.30"
 echo "=== Webtoon Viewer Pro v${APP_VERSION} (macOS Wails) 빌드 및 DMG 패키징 시작 ==="
 
 echo "[1/3] Wails Universal 바이너리 빌드 중..."
@@ -19,6 +19,14 @@ fi
 echo "[2/3] macOS 원본 아이콘(icon.icns) 적용, 메타데이터 정리 및 코드 서명..."
 if [ -f "build/darwin/icon.icns" ]; then
     cp "build/darwin/icon.icns" "${APP_BUNDLE}/Contents/Resources/iconfile.icns"
+fi
+if [ -d "build/darwin/Assets.xcassets" ] && xcrun --find actool >/dev/null 2>&1; then
+    xcrun actool "build/darwin/Assets.xcassets" \
+      --compile "${APP_BUNDLE}/Contents/Resources" \
+      --app-icon AppIcon \
+      --minimum-deployment-target 13.0 \
+      --platform macosx \
+      --output-partial-info-plist /tmp/webtoon_actool_partial.plist >/dev/null
 fi
 dot_clean -m "${APP_BUNDLE}"
 find "${APP_BUNDLE}" -name "._*" -delete

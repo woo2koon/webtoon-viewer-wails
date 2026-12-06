@@ -133,8 +133,6 @@
             display: flex; flex-direction: column; margin: 0; padding: 0;
             background: transparent; flex-shrink: 0;
             line-height: 0; font-size: 0;
-            content-visibility: auto;
-            contain-intrinsic-size: auto 800px;
         }
         body.spacing-collapsed .webtoon-page {
             margin-bottom: 0 !important;
@@ -467,6 +465,11 @@
         }
         body.minimap-pinned #crop-ratio-toolbar {
             left: calc(50% - 50px);
+        }
+        body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned #crop-ratio-toolbar,
+        body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned #poly-capture-toolbar {
+            left: 50% !important;
+            bottom: 116px !important;
         }
         #crop-ratio-toolbar .crop-dropdown {
             min-width: 106px;
@@ -1445,12 +1448,16 @@
             overflow: auto !important;
             align-items: flex-start !important;
         }
+        body.view-mode-original:not(.compare-mode).horizontal-mode.has-images .webtoon-page {
+            justify-content: flex-start !important;
+        }
         body.view-mode-original:not(.compare-mode).horizontal-mode.has-images .viewer-image,
         body.view-mode-original:not(.compare-mode).two-page-mode.has-images .viewer-image {
             max-width: none !important;
             max-height: none !important;
             width: auto !important;
             height: auto !important;
+            flex-shrink: 0 !important;
             margin: auto !important;
         }
         body.view-mode-original:not(.compare-mode):not(.two-page-pan-active).two-page-mode.has-images .webtoon-page[data-spread-pos="left"] .viewer-image {
@@ -1468,6 +1475,9 @@
             scrollbar-width: none !important;
             -ms-overflow-style: none !important;
         }
+        body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):not(.two-page-pan-active).horizontal-mode.has-images .webtoon-page {
+            justify-content: flex-start !important;
+        }
         body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):not(.two-page-pan-active):is(.horizontal-mode, .two-page-mode).has-images .webtoon-page::-webkit-scrollbar,
         body.view-mode-original:not(.compare-mode):not(.two-page-pan-active):is(.horizontal-mode, .two-page-mode).has-images .webtoon-page::-webkit-scrollbar {
             display: none !important;
@@ -1477,6 +1487,7 @@
             max-height: none !important;
             width: auto !important;
             height: auto !important;
+            flex-shrink: 0 !important;
             margin: auto !important;
         }
         body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):not(.two-page-pan-active).two-page-mode.has-images .webtoon-page[data-spread-pos="left"] .viewer-image {
@@ -1568,7 +1579,7 @@
                     <div class="info-app-text">
                         <h2 class="info-app-title">Webtoon Viewer Pro</h2>
                         <p class="info-app-subtitle">스마트 웹툰 & 이미지 뷰어</p>
-                        <p class="info-app-version">Version 3.3.27</p>
+                        <p class="info-app-version">Version 3.3.30</p>
                         <p id="info-app-tech" class="info-app-tech">Go + Wails + WebView2 / WebKit + Canvas</p>
                     </div>
                 </div>

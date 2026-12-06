@@ -2,50 +2,56 @@
 
 package api
 
-import (
-	"bytes"
-	"fmt"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	"image/png"
-	"os"
-	"os/exec"
+/*
+#cgo CFLAGS: -x objective-c
+#cgo LDFLAGS: -framework Cocoa
+#include <Cocoa/Cocoa.h>
+#include <dispatch/dispatch.h>
 
-	_ "golang.org/x/image/webp"
+static int copyImageBytesToPasteboard(const void* data, size_t len) {
+    if (!data || len == 0) return -1;
+    __block int rc = 0;
+
+    NSData* nsData = [NSData dataWithBytes:data length:len];
+    if (!nsData) return -2;
+
+    void (^block)(void) = ^{
+        @autoreleasepool {
+            NSImage* img = [[NSImage alloc] initWithData:nsData];
+            if (!img) {
+                rc = -3;
+                return;
+            }
+            NSPasteboard* pb = [NSPasteboard generalPasteboard];
+            [pb clearContents];
+            BOOL ok = [pb writeObjects:@[img]];
+            rc = ok ? 0 : -4;
+        }
+    };
+
+    if ([NSThread isMainThread]) {
+        block();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), block);
+    }
+    return rc;
+}
+*/
+import "C"
+import (
+	"errors"
+	"fmt"
+	"unsafe"
 )
 
-// CopyImageToClipboard writes PNG image bytes to the macOS pasteboard via osascript.
+// CopyImageToClipboard writes PNG/JPEG image bytes directly to the macOS pasteboard via Cocoa NSPasteboard.
 func CopyImageToClipboard(rawBytes []byte) error {
-	img, format, err := image.Decode(bytes.NewReader(rawBytes))
-	if err != nil {
-		return fmt.Errorf("image decode failed: %w", err)
+	if len(rawBytes) == 0 {
+		return errors.New("empty image bytes")
 	}
-
-	pngBytes := rawBytes
-	if format != "png" {
-		var buf bytes.Buffer
-		if err := png.Encode(&buf, img); err != nil {
-			return fmt.Errorf("png re-encode failed: %w", err)
-		}
-		pngBytes = buf.Bytes()
+	rc := C.copyImageBytesToPasteboard(unsafe.Pointer(&rawBytes[0]), C.size_t(len(rawBytes)))
+	if rc != 0 {
+		return fmt.Errorf("NSPasteboard copy failed (rc=%d)", int(rc))
 	}
-
-	tmp, err := os.CreateTemp("", "webtoon_clip_*.png")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-
-	if _, err := tmp.Write(pngBytes); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-
-	script := fmt.Sprintf(`set the clipboard to (read (POSIX file %q) as «class PNGf»)`, tmpPath)
-	return exec.Command("osascript", "-e", script).Run()
+	return nil
 }

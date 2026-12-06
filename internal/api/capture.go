@@ -73,6 +73,29 @@ func SaveCaptureRegion(req CaptureRegionRequest) error {
 		return fmt.Errorf("capture dimensions exceed limit: %dx%d", req.Width, req.Height)
 	}
 
+	// Fast-path for single-image capture (covers full-page capture and single-page crop).
+	if len(req.Slices) == 1 {
+		s := req.Slices[0]
+		if s.RawPath != "" && s.DestW > 0 && s.DestH > 0 && s.SrcW > 0 && s.SrcH > 0 {
+			raw, ext, err := readOriginalMediaBytes(s.RawPath)
+			if err != nil {
+				return fmt.Errorf("read %s failed: %w", s.RawPath, err)
+			}
+			format := strings.ToLower(strings.TrimSpace(req.Format))
+			isFullPage := s.SrcX <= 0.002 && s.SrcY <= 0.002 && s.SrcW >= 0.998 && s.SrcH >= 0.998
+			sameFormat := ((format == "jpeg" || format == "jpg") && (ext == ".jpg" || ext == ".jpeg")) ||
+				((format == "" || format == "png") && ext == ".png")
+			if isFullPage && sameFormat {
+				return writeCaptureBytesAndClipboard(raw, req.Filename)
+			}
+			if ext != ".psd" {
+				if outBytes, ok := nativeFastCropEncode(raw, s, req.Format); ok {
+					return writeCaptureBytesAndClipboard(outBytes, req.Filename)
+				}
+			}
+		}
+	}
+
 	dst := image.NewRGBA(image.Rect(0, 0, req.Width, req.Height))
 
 	for _, s := range req.Slices {
@@ -102,10 +125,10 @@ func SaveCaptureRegion(req CaptureRegionRequest) error {
 		srcRect := image.Rect(b.Min.X+sx, b.Min.Y+sy, b.Min.X+sx+sw, b.Min.Y+sy+sh)
 		dstRect := image.Rect(s.DestX, s.DestY, s.DestX+s.DestW, s.DestY+s.DestH)
 
-		if sw == s.DestW && sh == s.DestH {
+		if absInt(sw-s.DestW) <= 2 && absInt(sh-s.DestH) <= 2 {
 			draw.Draw(dst, dstRect, src, srcRect.Min, draw.Over)
 		} else {
-			xdraw.CatmullRom.Scale(dst, dstRect, src, srcRect, xdraw.Over, nil)
+			xdraw.BiLinear.Scale(dst, dstRect, src, srcRect, xdraw.Over, nil)
 		}
 	}
 
@@ -116,12 +139,20 @@ func SaveCaptureRegion(req CaptureRegionRequest) error {
 			return err
 		}
 	} else {
-		if err := png.Encode(&buf, dst); err != nil {
+		enc := &png.Encoder{CompressionLevel: png.BestSpeed}
+		if err := enc.Encode(&buf, dst); err != nil {
 			return err
 		}
 	}
 
 	return writeCaptureBytesAndClipboard(buf.Bytes(), req.Filename)
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // SaveCaptureImage decodes a data URL, writes it to the configured capture folder,
@@ -180,9 +211,12 @@ func writeCaptureBytesAndClipboard(raw []byte, filename string) error {
 		}
 	}
 	if copyClip {
-		if err := CopyImageToClipboard(raw); err != nil {
-			fmt.Printf("[CLIPBOARD] 클립보드 복사 실패: %v\n", err)
-		}
+		clipData := append([]byte(nil), raw...)
+		go func() {
+			if err := CopyImageToClipboard(clipData); err != nil {
+				fmt.Printf("[CLIPBOARD] 클립보드 복사 실패: %v\n", err)
+			}
+		}()
 	}
 	return nil
 }

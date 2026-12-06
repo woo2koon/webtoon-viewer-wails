@@ -1106,6 +1106,9 @@ function updateMinimapUI(enabled) {
                 
                 isMinimapPinned = !isMinimapPinned;
                 body.classList.toggle('minimap-pinned', isMinimapPinned);
+                if (typeof syncSettingsScrollHeight === 'function' && settingsPanel && settingsPanel.classList.contains('show')) {
+                    syncSettingsScrollHeight();
+                }
                 pinBtn.classList.toggle('pinned', isMinimapPinned);
                 
                 window.pywebview.api.save_settings({ app: { minimapPinned: isMinimapPinned } });
@@ -1659,18 +1662,24 @@ function applySeamlessEngineAll() {
 //  초고화질 성능 최적화: 해상도 분기 + 선디코딩 + 히스테리시스 LRU 가상화
 // ============================================================
 const THUMB_TARGET_WIDTH = 200;
+const STRIP_SPLIT_THRESHOLD = 6000; // 세로 6000px 초과 + 세로 비율 2.5배 이상 초장문 웹툰만 2560px 스트립 분할
+const STRIP_MIN_ASPECT_RATIO = 2.5;
+const STRIP_SLICE_HEIGHT = 2560;
 const VIRTUAL_MAX_DECODED_BYTES = 512 * 1024 * 1024; // ~512MB RGBA 비트맵 예산 (초장문 10000px+ 대응)
 const VIRTUAL_PREFETCH_AHEAD = 8;
 const VIRTUAL_PREFETCH_BEHIND = 3;
-const VIRTUAL_UNLOAD_MARGIN = 15; // ±15장 이내는 언로드하지 않음 (히스테리시스)
+const VIRTUAL_UNLOAD_MARGIN = 15; // ±15장/스트립 이내는 언로드하지 않음 (히스테리시스)
 const VIRTUAL_CONCURRENCY = 6;
 
-function buildMediaUrl(baseUrl, targetWidth) {
+function buildMediaUrl(baseUrl, targetWidth, stripY, stripH) {
     if (!baseUrl || !baseUrl.startsWith('/local-media/')) return baseUrl || '';
-    if (targetWidth && targetWidth > 0) {
-        return `${baseUrl}?w=${Math.round(targetWidth)}`;
+    const params = [];
+    if (targetWidth && targetWidth > 0) params.push(`w=${Math.round(targetWidth)}`);
+    if (stripH && stripH > 0) {
+        params.push(`y=${Math.max(0, Math.round(stripY || 0))}`);
+        params.push(`h=${Math.round(stripH)}`);
     }
-    return baseUrl;
+    return params.length > 0 ? `${baseUrl}?${params.join('&')}` : baseUrl;
 }
 
 function getDisplayTargetWidth() {
@@ -1680,13 +1689,13 @@ function getDisplayTargetWidth() {
     return Math.min(2000, Math.max(1200, Math.round(baseW * dpr)));
 }
 
-function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoadGen, onInitialSettled) {
+function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoadGen, onInitialSettled, thumbItems) {
     if (vContainer._virtualizer && typeof vContainer._virtualizer.destroy === 'function') {
         vContainer._virtualizer.destroy();
     }
 
     const isRight = vContainer === containerRight;
-    const loadedMap = new Map(); // index -> { item, estBytes, lastUsed }
+    const loadedMap = new Map(); // slotIdx -> { item, estBytes, lastUsed }
     let totalLoadedBytes = 0;
     let activeCount = 0;
     let visibleLoadingCount = 0;
@@ -1695,13 +1704,14 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
     let scrollDir = 1; // +1: 아래/오른쪽, -1: 위/왼쪽
     let rafId = 0;
     let initialDone = false;
-    const urlCache = new Map(); // index -> baseUrl
+    const urlCache = new Map(); // rawPath -> baseUrl
 
     async function resolveBaseUrl(item) {
-        if (urlCache.has(item.index)) return urlCache.get(item.index);
+        const key = item.file.rawPath;
+        if (urlCache.has(key)) return urlCache.get(key);
         if (!window.pywebview || !window.pywebview.api) return '';
-        const baseUrl = await window.pywebview.api.get_image_data(item.file.rawPath);
-        if (baseUrl) urlCache.set(item.index, baseUrl);
+        const baseUrl = await window.pywebview.api.get_image_data(key);
+        if (baseUrl) urlCache.set(key, baseUrl);
         return baseUrl || '';
     }
 
@@ -1729,12 +1739,13 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
         let first = -1;
         let last = -1;
         for (let i = 0; i < total; i++) {
-            const w = items[i].wrapper;
+            const it = items[i];
+            const w = it.wrapper;
             if (w.style.display === 'none') continue;
-            const r = w.getBoundingClientRect();
+            const r = (it.stripH > 0 ? it.img : w).getBoundingClientRect();
             const inView = isHoriz
                 ? (r.right >= vpRect.left - 300 && r.left <= vpRect.right + 300)
-                : (r.bottom >= vpRect.top - 1500 && r.top <= vpRect.bottom + 1500);
+                : (r.bottom >= vpRect.top - 1800 && r.top <= vpRect.bottom + 1800);
             if (inView) {
                 if (first === -1) first = i;
                 last = i;
@@ -1765,37 +1776,43 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
             if (nw > 0 && nh > 0) {
                 const ar = `${nw} / ${nh}`;
                 img.style.aspectRatio = ar;
-                if (!(!isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode))) {
+                if (!entry.item.stripH && !(!isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode))) {
                     wrapper.style.aspectRatio = ar;
                 }
             }
             img.style.visibility = 'hidden';
             img.removeAttribute('src');
-            wrapper.dataset.loadState = 'unloaded';
-            wrapper.dataset.loadedWidth = '';
+            img.dataset.loadState = 'unloaded';
+            img.dataset.loadedWidth = '';
+            if (!entry.item.stripH) {
+                wrapper.dataset.loadState = 'unloaded';
+                wrapper.dataset.loadedWidth = '';
+            }
             totalLoadedBytes = Math.max(0, totalLoadedBytes - entry.estBytes);
             loadedMap.delete(idx);
         }
     }
 
     async function loadPage(item, targetW, isVisiblePriority, onDone) {
-        const { wrapper, img } = item;
+        const { wrapper, img, stripY, stripH } = item;
         if (destroyed || window[loadGenKey] !== myLoadGen) {
             onDone();
             return;
         }
-        wrapper.dataset.loadState = 'loading';
+        img.dataset.loadState = 'loading';
+        if (!stripH) wrapper.dataset.loadState = 'loading';
         activeCount++;
         if (isVisiblePriority) visibleLoadingCount++;
         try {
             const baseUrl = await resolveBaseUrl(item);
             if (destroyed || window[loadGenKey] !== myLoadGen || !baseUrl) {
                 wrapper.classList.remove('skeleton');
-                wrapper.dataset.loadState = baseUrl ? 'pending' : 'failed';
+                img.dataset.loadState = baseUrl ? 'pending' : 'failed';
+                if (!stripH) wrapper.dataset.loadState = img.dataset.loadState;
                 return;
             }
-            const url = buildMediaUrl(baseUrl, targetW);
-            // 실제 DOM <img>에 직접 선디코딩(img.decode)하여 WebKit GPU 텍스처까지 진입 전에 준비
+            const url = buildMediaUrl(baseUrl, targetW, stripY, stripH);
+            // 실제 DOM <img>에 직접 선디코딩(img.decode) 후 sync로 전환해 WebKit 빈 프레임 깜빡임 제거
             img.decoding = 'async';
             img.style.visibility = '';
             if (img.getAttribute('src') !== url) {
@@ -1813,6 +1830,7 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
             });
             if (destroyed || window[loadGenKey] !== myLoadGen) return;
 
+            img.decoding = 'sync';
             const natW = img.naturalWidth || parseInt(img.dataset.origWidth || '0', 10);
             const natH = img.naturalHeight || parseInt(img.dataset.origHeight || '0', 10);
             if (natW > 0 && natH > 0) {
@@ -1821,7 +1839,7 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
                 img.dataset.ratio = String(natH / natW);
                 const ar = `${natW} / ${natH}`;
                 img.style.aspectRatio = ar;
-                if (!(!isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode))) {
+                if (!stripH && !(!isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode))) {
                     wrapper.style.aspectRatio = ar;
                 }
             }
@@ -1829,18 +1847,23 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
             applyHorizontalFitZoomToImage(img);
             wrapper.classList.remove('skeleton');
             wrapper.classList.add('loaded');
-            wrapper.dataset.loadState = 'loaded';
-            wrapper.dataset.loadedWidth = String(targetW);
+            img.dataset.loadState = 'loaded';
+            img.dataset.loadedWidth = String(targetW);
+            if (!stripH) {
+                wrapper.dataset.loadState = 'loaded';
+                wrapper.dataset.loadedWidth = String(targetW);
+            }
 
             const estBytes = Math.max(1, (img.naturalWidth || natW || 1200) * (img.naturalHeight || natH || 1600) * 4);
-            const prev = loadedMap.get(item.index);
+            const prev = loadedMap.get(item.slotIndex);
             if (prev) totalLoadedBytes = Math.max(0, totalLoadedBytes - prev.estBytes);
-            loadedMap.set(item.index, { item, estBytes, lastUsed: performance.now() });
+            loadedMap.set(item.slotIndex, { item, estBytes, lastUsed: performance.now() });
             totalLoadedBytes += estBytes;
         } catch (err) {
             console.error("이미지 로드 오류:", err);
             wrapper.classList.remove('skeleton');
-            wrapper.dataset.loadState = 'failed';
+            img.dataset.loadState = 'failed';
+            if (!stripH) wrapper.dataset.loadState = 'failed';
         } finally {
             activeCount--;
             if (isVisiblePriority) visibleLoadingCount = Math.max(0, visibleLoadingCount - 1);
@@ -1879,9 +1902,9 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
         }
 
         const needsLoad = (item) => {
-            const st = item.wrapper.dataset.loadState;
+            const st = item.img.dataset.loadState;
             if (st === 'loading') return false;
-            if (st === 'loaded' && item.wrapper.dataset.loadedWidth === String(targetW)) return false;
+            if (st === 'loaded' && item.img.dataset.loadedWidth === String(targetW)) return false;
             return true;
         };
 
@@ -1901,7 +1924,7 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
                     const [vs, ve] = findVisibleRange();
                     let allVisLoaded = true;
                     for (let k = vs; k <= ve; k++) {
-                        if (items[k].wrapper.dataset.loadState !== 'loaded' && items[k].wrapper.dataset.loadState !== 'failed') {
+                        if (items[k].img.dataset.loadState !== 'loaded' && items[k].img.dataset.loadState !== 'failed') {
                             allVisLoaded = false;
                             break;
                         }
@@ -1974,13 +1997,14 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
         }
     }
 
+    const thumbList = thumbItems || items;
     let thumbObserver = null;
     if (!isRight && navSidebar) {
         thumbObserver = new IntersectionObserver((entries) => {
             for (const entry of entries) {
                 if (!entry.isIntersecting) continue;
                 const idx = parseInt(entry.target.dataset.idx || '-1', 10);
-                const item = items[idx];
+                const item = thumbList[idx];
                 if (!item || !item.thumbImg || item.thumbImg.dataset.thumbLoaded) continue;
                 item.thumbImg.dataset.thumbLoaded = 'queued';
                 thumbObserver.unobserve(entry.target);
@@ -1989,7 +2013,7 @@ function createImageVirtualizer(vContainer, navSidebar, items, loadGenKey, myLoa
             pumpThumbQueue();
         }, { root: navSidebar, rootMargin: '200px 400px' });
 
-        items.forEach((item) => {
+        thumbList.forEach((item) => {
             if (item.thumbItem) thumbObserver.observe(item.thumbItem);
         });
     }
@@ -2111,6 +2135,8 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
     window[loadGenKey] = (window[loadGenKey] || 0) + 1;
     const myLoadGen = window[loadGenKey];
     const pendingLoads = [];
+    const thumbItems = [];
+    const isHorizAtOpen = !isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode);
 
     function markImageSettled() {
         if (window[loadGenKey] !== myLoadGen) return;
@@ -2146,23 +2172,68 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
         wrapper.dataset.rawPath = file.rawPath;
         if (!isRight) wrapper.dataset.thumbId = `thumb-img-${index}`;
 
-        const img = document.createElement('img');
-        img.className = 'viewer-image'; 
-        img.draggable = false;
-        img.decoding = 'async';
-        if (file.origWidth > 0 && file.origHeight > 0) {
-            img.dataset.origWidth = String(file.origWidth);
-            img.dataset.origHeight = String(file.origHeight);
-            img.dataset.ratio = String(file.origHeight / file.origWidth);
-            const ar = `${file.origWidth} / ${file.origHeight}`;
-            img.style.aspectRatio = ar;
-            if (!(!isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode))) {
-                wrapper.style.aspectRatio = ar;
+        const shouldSplit = !isHorizAtOpen &&
+            file.origWidth > 0 &&
+            file.origHeight > STRIP_SPLIT_THRESHOLD &&
+            (file.origHeight / file.origWidth) >= STRIP_MIN_ASPECT_RATIO &&
+            !/\.gif$/i.test(file.name);
+        let img = null;
+        if (shouldSplit) {
+            wrapper.dataset.isStripped = '1';
+            wrapper.dataset.origWidth = String(file.origWidth);
+            wrapper.dataset.origHeight = String(file.origHeight);
+            wrapper.dataset.loadState = 'pending';
+            for (let sy = 0; sy < file.origHeight; sy += STRIP_SLICE_HEIGHT) {
+                const sh = Math.min(STRIP_SLICE_HEIGHT, file.origHeight - sy);
+                const stripImg = document.createElement('img');
+                stripImg.className = 'viewer-image viewer-strip';
+                stripImg.draggable = false;
+                stripImg.decoding = 'async';
+                stripImg.dataset.origWidth = String(file.origWidth);
+                stripImg.dataset.origHeight = String(sh);
+                stripImg.dataset.ratio = String(sh / file.origWidth);
+                stripImg.dataset.loadState = 'pending';
+                stripImg.style.aspectRatio = `${file.origWidth} / ${sh}`;
+                wrapper.appendChild(stripImg);
+                if (!img) img = stripImg;
+                pendingLoads.push({
+                    slotIndex: pendingLoads.length,
+                    index,
+                    file,
+                    wrapper,
+                    img: stripImg,
+                    stripY: sy,
+                    stripH: sh
+                });
             }
+        } else {
+            img = document.createElement('img');
+            img.className = 'viewer-image'; 
+            img.draggable = false;
+            img.decoding = 'async';
+            if (file.origWidth > 0 && file.origHeight > 0) {
+                img.dataset.origWidth = String(file.origWidth);
+                img.dataset.origHeight = String(file.origHeight);
+                img.dataset.ratio = String(file.origHeight / file.origWidth);
+                const ar = `${file.origWidth} / ${file.origHeight}`;
+                img.style.aspectRatio = ar;
+                if (!isHorizAtOpen) {
+                    wrapper.style.aspectRatio = ar;
+                }
+            }
+            img.dataset.loadState = 'pending';
+            wrapper.dataset.loadState = 'pending';
+            wrapper.appendChild(img);
+            pendingLoads.push({
+                slotIndex: pendingLoads.length,
+                index,
+                file,
+                wrapper,
+                img,
+                stripY: 0,
+                stripH: 0
+            });
         }
-        wrapper.dataset.loadState = 'pending';
-        
-        wrapper.appendChild(img);
         vContainer.appendChild(wrapper);
 
         let thumbImg = null;
@@ -2233,8 +2304,8 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
             };
         }
 
-        // [C] 뷰포트 기반 선디코딩·LRU 가상화 대상에 등록
-        pendingLoads.push({ index, file, wrapper, img, thumbImg, thumbItem });
+        // [C] 사이드바 썸네일 항목 등록 (페이지 단위 1:1)
+        thumbItems.push({ index, file, wrapper, img, thumbImg, thumbItem });
 
         processedCount++;
     }
@@ -2259,7 +2330,7 @@ async function processPythonFiles(fileObjects, folderPath, side = 'left') {
                     containerRight.scrollTop = rightScrollHeight * leftPercent;
                 }
             }, 250);
-        });
+        }, thumbItems);
     }
 
     if (!isRight) {
@@ -2409,6 +2480,8 @@ async function processImagesInBatches(imageBlobs, side = 'left') {
     window[loadGenKey] = (window[loadGenKey] || 0) + 1;
     const myLoadGen = window[loadGenKey];
     const pendingLoads = [];
+    const thumbItems = [];
+    const isHorizAtOpen = !isRight && !isCompareMode && (isHorizontalMode || isTwoPageMode);
 
     function markImageSettled() {
         if (window[loadGenKey] !== myLoadGen) return;
@@ -2767,7 +2840,11 @@ function syncSettingsScrollHeight() {
     const panelTop = settingsPanel.getBoundingClientRect().top || 80;
     const titleEl = settingsPanel.querySelector('.panel-title');
     const titleH = titleEl ? titleEl.offsetHeight + 12 : 36;
-    const maxBodyH = Math.max(140, window.innerHeight - panelTop - 16 - 32 - titleH);
+    const hasBottomPinnedMinimap = !isCompareMode &&
+        (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) &&
+        body.classList.contains('minimap-pinned');
+    const bottomReserve = hasBottomPinnedMinimap ? 100 : 0;
+    const maxBodyH = Math.max(140, window.innerHeight - bottomReserve - panelTop - 16 - 32 - titleH);
     settingsScrollBody.style.setProperty('max-height', `${maxBodyH}px`, 'important');
 }
 menuBtn.onclick = () => {
@@ -2853,6 +2930,7 @@ document.getElementById('btn-fit').onclick = () => {
     body.offsetHeight;
     restoreGlobalScrollAnchor(savedAnchor);
     refreshLoadedImagesForViewMode();
+    if (typeof syncTwoPagePanState === 'function') syncTwoPagePanState();
     setTimeout(updateMinimapViewportIndicator, 50);
 };
 document.getElementById('btn-original').onclick = () => {
@@ -2860,13 +2938,14 @@ document.getElementById('btn-original').onclick = () => {
     body.classList.add('view-mode-original');
     body.classList.remove('view-mode-fit', 'zoom-free', 'zoom-original-scaled');
     currentOriginalZoomPercent = 100;
-    document.querySelectorAll('.viewer-image').forEach(img => img.style.removeProperty('width'));
+    document.querySelectorAll('.viewer-image').forEach(applyOriginalZoomToImage);
     document.getElementById('btn-original').classList.add('active');
     document.getElementById('btn-fit').classList.remove('active');
     window.pywebview.api.save_settings({ app: { viewMode: 'original' } });
     body.offsetHeight;
     restoreGlobalScrollAnchor(savedAnchor);
     refreshLoadedImagesForViewMode();
+    if (typeof syncTwoPagePanState === 'function') syncTwoPagePanState();
     setTimeout(updateMinimapViewportIndicator, 50);
 };
 // ============================================================
@@ -3038,7 +3117,7 @@ function restoreGlobalScrollAnchor(saved) {
 //  Alt+휠 자유 확대/축소 & 배율 HUD 팝업
 // ============================================================
 const ZOOM_MIN = 20;
-const ZOOM_MAX = 400;
+const ZOOM_MAX = 1000; // 최대 10배(1000%) 확대
 const ZOOM_STEP = 10;
 let savedFitWidthScale = 100;
 let currentFitZoomPercent = 100;
@@ -3065,9 +3144,17 @@ function showZoomHud(percent, modeLabel) {
     if (valEl) valEl.textContent = `${percent}%`;
     if (subEl) subEl.textContent = `${modeLabel} · Alt+0 초기화`;
 
-    // 가로 스크롤바 생성 시에도 창 하단 기준 물리적 위치가 위로 들리지 않도록 보정
-    const hScrollbar = Math.max(0, window.innerHeight - document.documentElement.clientHeight);
-    hud.style.bottom = `${Math.max(12, 36 - hScrollbar)}px`;
+    // 가로/두쪽 보기 + 미니맵 고정 시 하단 미니맵(100px) 위로 띄워 겹침 방지
+    const hasBottomPinnedMinimap = !isCompareMode &&
+        (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) &&
+        body.classList.contains('minimap-pinned');
+    if (hasBottomPinnedMinimap) {
+        hud.style.bottom = '116px';
+    } else {
+        // 가로 스크롤바 생성 시에도 창 하단 기준 물리적 위치가 위로 들리지 않도록 보정
+        const hScrollbar = Math.max(0, window.innerHeight - document.documentElement.clientHeight);
+        hud.style.bottom = `${Math.max(12, 36 - hScrollbar)}px`;
+    }
 
     hud.classList.add('show');
 
@@ -3077,15 +3164,24 @@ function showZoomHud(percent, modeLabel) {
     }, 1100);
 }
 
-function applyHorizontalFitZoomToImage(img) {
+function applyHorizontalFitZoomToImage(img, cachedAvailW, cachedAvailH) {
     if (!img) return;
-    const nw = parseInt(img.dataset.origWidth || '0', 10) || img.naturalWidth;
-    const nh = parseInt(img.dataset.origHeight || '0', 10) || img.naturalHeight;
+    const page = img.closest('.webtoon-page');
+    const isStripped = page && page.dataset.isStripped === '1';
+    const nw = parseInt((isStripped ? page.dataset.origWidth : img.dataset.origWidth) || '0', 10) || img.naturalWidth;
+    const nh = parseInt((isStripped ? page.dataset.origHeight : img.dataset.origHeight) || '0', 10) || img.naturalHeight;
     const isHorizOrTwo = (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) && !isCompareMode;
     if (!body.classList.contains('view-mode-original') && isHorizOrTwo && currentFitZoomPercent !== 100 && nw > 0 && nh > 0) {
-        const page = img.closest('.webtoon-page');
-        const availW = page ? page.clientWidth : window.innerWidth;
-        const availH = page ? page.clientHeight : window.innerHeight;
+        let availW = cachedAvailW;
+        let availH = cachedAvailH;
+        if (!availW || !availH) {
+            availW = page ? page.clientWidth : window.innerWidth;
+            availH = page ? page.clientHeight : window.innerHeight;
+        } else if (body.classList.contains('two-page-mode')) {
+            if (page && page.dataset.spreadPos !== 'single') {
+                availW = availW / 2;
+            }
+        }
         if (availW > 0 && availH > 0) {
             const fitRatio = Math.min(availW / nw, availH / nh);
             const targetWidth = Math.max(1, Math.round(nw * fitRatio * (currentFitZoomPercent / 100)));
@@ -3093,24 +3189,63 @@ function applyHorizontalFitZoomToImage(img) {
             return;
         }
     }
-    if (!body.classList.contains('view-mode-original')) {
+    if (!body.classList.contains('view-mode-original') && img.style.width) {
         img.style.removeProperty('width');
     }
 }
 
-function syncFitZoomState(percent) {
+let zoomSyncAllTimer = null;
+
+function getVisibleViewerImages() {
+    const imgs = [];
+    const vpW = window.innerWidth;
+    const vpH = window.innerHeight;
+    document.querySelectorAll('.webtoon-page').forEach(page => {
+        if (page.style.display === 'none') return;
+        const r = page.getBoundingClientRect();
+        if (r.right >= -100 && r.left <= vpW + 100 && r.bottom >= -100 && r.top <= vpH + 100) {
+            page.querySelectorAll('.viewer-image').forEach(img => imgs.push(img));
+        }
+    });
+    return imgs;
+}
+
+function scheduleSyncAllZoomedImages() {
+    if (zoomSyncAllTimer) clearTimeout(zoomSyncAllTimer);
+    zoomSyncAllTimer = setTimeout(() => {
+        zoomSyncAllTimer = null;
+        if (body.classList.contains('view-mode-original')) {
+            document.querySelectorAll('.viewer-image').forEach(applyOriginalZoomToImage);
+        } else {
+            syncFitZoomState(currentFitZoomPercent, false);
+        }
+    }, 150);
+}
+
+function syncFitZoomState(percent, activeOnly = false) {
     document.documentElement.style.setProperty('--container-width', `${Math.round(690 * (percent / 100))}px`);
     body.classList.toggle('horizontal-fit-zoomed', percent !== 100);
-    document.querySelectorAll('.viewer-image').forEach(applyHorizontalFitZoomToImage);
+    const isHorizOrTwo = (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) && !isCompareMode;
+    if (!isHorizOrTwo) {
+        // 세로 모드에서는 CSS --container-width만으로 리사이즈되므로 인라인 width가 있는 요소만 정리
+        document.querySelectorAll('.viewer-image[style*="width"]').forEach(img => img.style.removeProperty('width'));
+        return;
+    }
+    // 루프 밖에서 컨테이너 크기를 1회만 읽어 레이아웃 스래싱(Read-Write 반복) 제거
+    const availW = container ? container.clientWidth : window.innerWidth;
+    const availH = container ? container.clientHeight : window.innerHeight;
+    const targets = activeOnly ? getVisibleViewerImages() : document.querySelectorAll('.viewer-image');
+    targets.forEach(img => applyHorizontalFitZoomToImage(img, availW, availH));
+    if (activeOnly) scheduleSyncAllZoomedImages();
 }
 
 function applyOriginalZoomToImage(img) {
     if (!img) return;
     const nw = parseInt(img.dataset.origWidth || '0', 10) || img.naturalWidth;
-    if (body.classList.contains('view-mode-original') && currentOriginalZoomPercent !== 100 && nw > 0) {
+    if (body.classList.contains('view-mode-original') && nw > 0) {
         const targetWidth = Math.max(1, Math.round(nw * (currentOriginalZoomPercent / 100)));
         img.style.setProperty('width', `${targetWidth}px`, 'important');
-    } else {
+    } else if (!body.classList.contains('horizontal-fit-zoomed')) {
         img.style.removeProperty('width');
     }
 }
@@ -3200,11 +3335,13 @@ function applyWheelZoom(nextPercent, showHud = true, clientX = null, clientY = n
     if (isOriginal) {
         currentOriginalZoomPercent = clamped;
         body.classList.toggle('zoom-original-scaled', clamped !== 100);
-        document.querySelectorAll('.viewer-image').forEach(applyOriginalZoomToImage);
+        const targets = hasCursor ? getVisibleViewerImages() : document.querySelectorAll('.viewer-image');
+        targets.forEach(applyOriginalZoomToImage);
+        if (hasCursor) scheduleSyncAllZoomedImages();
     } else {
         currentFitZoomPercent = clamped;
         body.classList.add('zoom-free');
-        syncFitZoomState(clamped);
+        syncFitZoomState(clamped, hasCursor);
 
         const widthVal = document.getElementById('width-value');
         if (widthVal) widthVal.textContent = `${clamped}%`;
@@ -3254,11 +3391,45 @@ function applyWheelZoom(nextPercent, showHud = true, clientX = null, clientY = n
         syncTwoPagePanState();
     }
 
-    updateMinimapViewportIndicator();
+    if (zoomMinimapTimer) clearTimeout(zoomMinimapTimer);
+    zoomMinimapTimer = setTimeout(() => {
+        zoomMinimapTimer = null;
+        updateMinimapViewportIndicator();
+    }, 100);
 
     if (showHud) {
         showZoomHud(clamped, isOriginal ? '원본 크기' : '화면 크기');
     }
+}
+
+let zoomMinimapTimer = null;
+let wheelZoomRaf = 0;
+let pendingWheelZoomDelta = 0;
+let pendingWheelZoomX = null;
+let pendingWheelZoomY = null;
+
+function scheduleWheelZoom(delta, clientX, clientY) {
+    pendingWheelZoomDelta += delta;
+    pendingWheelZoomX = clientX;
+    pendingWheelZoomY = clientY;
+    if (wheelZoomRaf) return;
+    wheelZoomRaf = requestAnimationFrame(() => {
+        wheelZoomRaf = 0;
+        const d = pendingWheelZoomDelta;
+        const cx = pendingWheelZoomX;
+        const cy = pendingWheelZoomY;
+        if (d === 0) return;
+        // 한 프레임에 1스텝(10%)씩 부드럽게 소진해 280->310 같은 배율 점프 방지
+        const step = d > 0 ? Math.min(d, ZOOM_STEP) : Math.max(d, -ZOOM_STEP);
+        pendingWheelZoomDelta = d - step;
+        const basePercent = body.classList.contains('view-mode-original')
+            ? currentOriginalZoomPercent
+            : currentFitZoomPercent;
+        applyWheelZoom(basePercent + step, true, cx, cy);
+        if (pendingWheelZoomDelta !== 0) {
+            scheduleWheelZoom(0, cx, cy);
+        }
+    });
 }
 
 function resetZoomToDefault() {
@@ -3270,7 +3441,7 @@ function resetZoomToDefault() {
     if (isOriginal) {
         currentOriginalZoomPercent = 100;
         body.classList.remove('zoom-original-scaled');
-        document.querySelectorAll('.viewer-image').forEach(img => img.style.removeProperty('width'));
+        document.querySelectorAll('.viewer-image').forEach(applyOriginalZoomToImage);
     } else {
         body.classList.remove('zoom-free');
         currentFitZoomPercent = 100;
@@ -4111,10 +4282,7 @@ window.addEventListener('wheel', (e) => {
             return;
         }
         const delta = e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
-        const basePercent = body.classList.contains('view-mode-original')
-            ? currentOriginalZoomPercent
-            : currentFitZoomPercent;
-        applyWheelZoom(basePercent + delta, true, e.clientX, e.clientY);
+        scheduleWheelZoom(delta, e.clientX, e.clientY);
         return;
     }
 
@@ -4587,6 +4755,7 @@ if (toggleHorizontal) {
         }
         body.classList.toggle('horizontal-mode', isHorizontalMode);
         body.classList.toggle('two-page-mode', isTwoPageMode);
+        if (settingsPanel && settingsPanel.classList.contains('show')) syncSettingsScrollHeight();
         updateTwoPageOptionsUI();
         applyTwoPageSpreadLayout();
         syncFitZoomState(currentFitZoomPercent);
@@ -4610,6 +4779,7 @@ if (toggleTwoPage) {
         if (toggleHorizontal) toggleHorizontal.checked = true;
         body.classList.toggle('two-page-mode', isTwoPageMode);
         body.classList.toggle('horizontal-mode', isHorizontalMode);
+        if (settingsPanel && settingsPanel.classList.contains('show')) syncSettingsScrollHeight();
         updateTwoPageOptionsUI();
         applyTwoPageSpreadLayout();
         syncFitZoomState(currentFitZoomPercent);
@@ -4781,13 +4951,14 @@ function updateSelectionBadgeText(left, top, width, height) {
     let scaleX = 1;
     let scaleY = 1;
     for (const p of pages) {
+        const isStripped = p.dataset.isStripped === '1';
         const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
         if (!img) continue;
-        const r = img.getBoundingClientRect();
+        const r = isStripped ? p.getBoundingClientRect() : img.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;
         if (r.right > left && r.left < left + width && r.bottom > top && r.top < top + height) {
-            const origW = parseInt(img.dataset.origWidth || '0', 10) || img.naturalWidth || img.width;
-            const origH = parseInt(img.dataset.origHeight || '0', 10) || img.naturalHeight || img.height;
+            const origW = parseInt((isStripped ? p.dataset.origWidth : img.dataset.origWidth) || '0', 10) || img.naturalWidth || img.width;
+            const origH = parseInt((isStripped ? p.dataset.origHeight : img.dataset.origHeight) || '0', 10) || img.naturalHeight || img.height;
             scaleX = origW / r.width;
             scaleY = origH / r.height;
             break;
@@ -5296,37 +5467,42 @@ function updateLoupe(targetX, targetY, targetContainer) {
     const sampleBottom = targetY + srcRadius;
 
     for (const page of pages) {
-        const img = page.querySelector('.seamless-canvas') || page.querySelector('.viewer-image');
-        if (!img || !img.offsetWidth) continue;
-        const nw = img.naturalWidth || img.width;
-        const nh = img.naturalHeight || img.height;
-        if (!nw || !nh) continue;
-        const r = img.getBoundingClientRect();
+        const imgs = page.dataset.isStripped === '1'
+            ? Array.from(page.querySelectorAll('.viewer-image'))
+            : [page.querySelector('.seamless-canvas') || page.querySelector('.viewer-image')];
+        for (const img of imgs) {
+            if (!img) continue;
+            const r = img.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) continue;
+            const nw = img.naturalWidth || img.width;
+            const nh = img.naturalHeight || img.height;
+            if (!nw || !nh) continue;
 
-        // 돋보기 샘플링 영역과 이미지 바운딩 교차 검사
-        if (sampleRight > r.left && sampleLeft < r.right && sampleBottom > r.top && sampleTop < r.bottom) {
-            const scaleX = nw / img.offsetWidth;
-            const scaleY = nh / img.offsetHeight;
+            // 돋보기 샘플링 영역과 이미지 바운딩 교차 검사
+            if (sampleRight > r.left && sampleLeft < r.right && sampleBottom > r.top && sampleTop < r.bottom) {
+                const scaleX = nw / r.width;
+                const scaleY = nh / r.height;
 
-            // 교차 영역
-            const intersectLeft = Math.max(sampleLeft, r.left);
-            const intersectRight = Math.min(sampleRight, r.right);
-            const intersectTop = Math.max(sampleTop, r.top);
-            const intersectBottom = Math.min(sampleBottom, r.bottom);
+                // 교차 영역
+                const intersectLeft = Math.max(sampleLeft, r.left);
+                const intersectRight = Math.min(sampleRight, r.right);
+                const intersectTop = Math.max(sampleTop, r.top);
+                const intersectBottom = Math.min(sampleBottom, r.bottom);
 
-            const srcX = (intersectLeft - r.left) * scaleX;
-            const srcY = (intersectTop - r.top) * scaleY;
-            const srcW = (intersectRight - intersectLeft) * scaleX;
-            const srcH = (intersectBottom - intersectTop) * scaleY;
+                const srcX = (intersectLeft - r.left) * scaleX;
+                const srcY = (intersectTop - r.top) * scaleY;
+                const srcW = (intersectRight - intersectLeft) * scaleX;
+                const srcH = (intersectBottom - intersectTop) * scaleY;
 
-            const destX = (intersectLeft - sampleLeft) * zoom;
-            const destY = (intersectTop - sampleTop) * zoom;
-            const destW = (intersectRight - intersectLeft) * zoom;
-            const destH = (intersectBottom - intersectTop) * zoom;
+                const destX = (intersectLeft - sampleLeft) * zoom;
+                const destY = (intersectTop - sampleTop) * zoom;
+                const destW = (intersectRight - intersectLeft) * zoom;
+                const destH = (intersectBottom - intersectTop) * zoom;
 
-            try {
-                captureLoupeCtx.drawImage(img, srcX, srcY, srcW, srcH, destX, destY, destW, destH);
-            } catch (err) {}
+                try {
+                    captureLoupeCtx.drawImage(img, srcX, srcY, srcW, srcH, destX, destY, destW, destH);
+                } catch (err) {}
+            }
         }
     }
 
@@ -5408,6 +5584,7 @@ function getImageBounds(targetContainer) {
         return { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
     }
     const pagesRects = pages.map(p => {
+        if (p.dataset.isStripped === '1') return p.getBoundingClientRect();
         const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
         return img ? img.getBoundingClientRect() : p.getBoundingClientRect();
     });
@@ -6241,6 +6418,7 @@ async function captureHighRes(rect, type) {
         if (pages.length === 0) throw new Error("이미지가 없습니다.");
 
         const pagesRects = pages.map(p => {
+            if (p.dataset.isStripped === '1') return p.getBoundingClientRect();
             const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
             return img ? img.getBoundingClientRect() : p.getBoundingClientRect();
         });
@@ -6265,19 +6443,23 @@ async function captureHighRes(rect, type) {
 
         // 2. 배율 계산
         const firstVisiblePage = pages.find(p => {
-            const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
-            if (!img) return false;
-            const r = img.getBoundingClientRect();
+            const r = p.dataset.isStripped === '1'
+                ? p.getBoundingClientRect()
+                : ((p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image'))?.getBoundingClientRect());
+            if (!r) return false;
             return r.right > finalLeft && r.left < finalRight && r.bottom > finalTop && r.top < finalBottom;
         }) || pages[0];
         
+        const firstIsStripped = firstVisiblePage.dataset.isStripped === '1';
         const firstVisibleImg = firstVisiblePage.querySelector('.seamless-canvas') || firstVisiblePage.querySelector('.viewer-image');
-        const firstRect = firstVisibleImg ? firstVisibleImg.getBoundingClientRect() : null;
+        const firstRect = firstIsStripped
+            ? firstVisiblePage.getBoundingClientRect()
+            : (firstVisibleImg ? firstVisibleImg.getBoundingClientRect() : null);
         const firstNw = firstVisibleImg
-            ? (parseInt(firstVisibleImg.dataset.origWidth || '0', 10) || firstVisibleImg.naturalWidth || firstVisibleImg.width)
+            ? (parseInt((firstIsStripped ? firstVisiblePage.dataset.origWidth : firstVisibleImg.dataset.origWidth) || '0', 10) || firstVisibleImg.naturalWidth || firstVisibleImg.width)
             : 1;
         const firstNh = firstVisibleImg
-            ? (parseInt(firstVisibleImg.dataset.origHeight || '0', 10) || firstVisibleImg.naturalHeight || firstVisibleImg.height)
+            ? (parseInt((firstIsStripped ? firstVisiblePage.dataset.origHeight : firstVisibleImg.dataset.origHeight) || '0', 10) || firstVisibleImg.naturalHeight || firstVisibleImg.height)
             : 1;
         const scaleRatioX = firstRect && firstRect.width > 0 ? (firstNw / firstRect.width) : 1;
         const scaleRatioY = firstRect && firstRect.height > 0 ? (firstNh / firstRect.height) : scaleRatioX;
@@ -6457,6 +6639,7 @@ async function capturePolygonHighRes(screenPoints, type = "Poly") {
         if (pages.length === 0) throw new Error("이미지가 없습니다.");
 
         const pagesRects = pages.map(p => {
+            if (p.dataset.isStripped === '1') return p.getBoundingClientRect();
             const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
             return img ? img.getBoundingClientRect() : p.getBoundingClientRect();
         });
@@ -6479,19 +6662,23 @@ async function capturePolygonHighRes(screenPoints, type = "Poly") {
         }
 
         const firstVisiblePage = pages.find(p => {
-            const img = p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image');
-            if (!img) return false;
-            const r = img.getBoundingClientRect();
+            const r = p.dataset.isStripped === '1'
+                ? p.getBoundingClientRect()
+                : ((p.querySelector('.seamless-canvas') || p.querySelector('.viewer-image'))?.getBoundingClientRect());
+            if (!r) return false;
             return r.right > finalLeft && r.left < finalRight && r.bottom > finalTop && r.top < finalBottom;
         }) || pages[0];
         
+        const firstIsStripped = firstVisiblePage.dataset.isStripped === '1';
         const firstVisibleImg = firstVisiblePage.querySelector('.seamless-canvas') || firstVisiblePage.querySelector('.viewer-image');
-        const firstRect = firstVisibleImg ? firstVisibleImg.getBoundingClientRect() : null;
+        const firstRect = firstIsStripped
+            ? firstVisiblePage.getBoundingClientRect()
+            : (firstVisibleImg ? firstVisibleImg.getBoundingClientRect() : null);
         const firstNw = firstVisibleImg
-            ? (parseInt(firstVisibleImg.dataset.origWidth || '0', 10) || firstVisibleImg.naturalWidth || firstVisibleImg.width)
+            ? (parseInt((firstIsStripped ? firstVisiblePage.dataset.origWidth : firstVisibleImg.dataset.origWidth) || '0', 10) || firstVisibleImg.naturalWidth || firstVisibleImg.width)
             : 1;
         const firstNh = firstVisibleImg
-            ? (parseInt(firstVisibleImg.dataset.origHeight || '0', 10) || firstVisibleImg.naturalHeight || firstVisibleImg.height)
+            ? (parseInt((firstIsStripped ? firstVisiblePage.dataset.origHeight : firstVisibleImg.dataset.origHeight) || '0', 10) || firstVisibleImg.naturalHeight || firstVisibleImg.height)
             : 1;
         const scaleRatioX = firstRect && firstRect.width > 0 ? (firstNw / firstRect.width) : 1;
         const scaleRatioY = firstRect && firstRect.height > 0 ? (firstNh / firstRect.height) : scaleRatioX;
@@ -6531,7 +6718,7 @@ async function capturePolygonHighRes(screenPoints, type = "Poly") {
 
                 let drawSource = imgEl;
                 if (imgEl.tagName === 'IMG' && page.dataset.rawPath && window.pywebview && window.pywebview.api &&
-                    (!imgEl.src || imgEl.src.includes('?w='))) {
+                    (page.dataset.isStripped === '1' || !imgEl.src || imgEl.src.includes('?w=') || imgEl.src.includes('&h='))) {
                     const origUrl = await window.pywebview.api.get_image_data(page.dataset.rawPath);
                     if (origUrl) {
                         const tmpImg = new Image();

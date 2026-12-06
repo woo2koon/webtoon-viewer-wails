@@ -379,3 +379,44 @@ func TestSaveCaptureRegionOriginalResolution(t *testing.T) {
 		t.Fatalf("expected 500x250 cropped capture, got %dx%d", cfg.Width, cfg.Height)
 	}
 }
+
+func TestMediaStripSlicingHandler(t *testing.T) {
+	tmp := t.TempDir()
+	imgPath := filepath.Join(tmp, "tall.png")
+	if err := os.WriteFile(imgPath, makeTestPNG(t, 800, 2000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h := MediaHandler()
+	url := EncodeMediaURL(imgPath)
+
+	// Slice top half [0..1000) scaled to width 400 -> 400x500
+	req1 := httptest.NewRequest(http.MethodGet, url+"?w=400&y=0&h=1000", nil)
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("strip 1 expected 200, got %d", rec1.Code)
+	}
+	cfg1, _, err := image.DecodeConfig(bytes.NewReader(rec1.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("decode strip 1 failed: %v", err)
+	}
+	if cfg1.Width != 400 || cfg1.Height != 500 {
+		t.Fatalf("expected 400x500 strip 1, got %dx%d", cfg1.Width, cfg1.Height)
+	}
+
+	// Slice bottom half [1000..2000) -> hits decodedSourceCache without re-decoding disk
+	req2 := httptest.NewRequest(http.MethodGet, url+"?w=400&y=1000&h=1000", nil)
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("strip 2 expected 200, got %d", rec2.Code)
+	}
+	cfg2, _, err := image.DecodeConfig(bytes.NewReader(rec2.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("decode strip 2 failed: %v", err)
+	}
+	if cfg2.Width != 400 || cfg2.Height != 500 {
+		t.Fatalf("expected 400x500 strip 2, got %dx%d", cfg2.Width, cfg2.Height)
+	}
+}

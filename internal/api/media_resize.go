@@ -101,6 +101,61 @@ func (c *mediaLRUCache) set(key string, data []byte, contentType string) {
 
 var globalMediaCache = newMediaLRUCache(maxMediaCacheBytes)
 
+// Small 4-entry LRU of decoded images so slicing a tall webtoon into 4-8 vertical strips
+// only decodes/scales the source image once instead of once per strip.
+type decodedSourceEntry struct {
+	key   string
+	img   image.Image
+	origW int
+	origH int
+}
+
+type decodedSourceLRU struct {
+	mu    sync.Mutex
+	ll    *list.List
+	items map[string]*list.Element
+	max   int
+}
+
+var globalDecodedSourceCache = &decodedSourceLRU{
+	ll:    list.New(),
+	items: make(map[string]*list.Element),
+	max:   4,
+}
+
+func (c *decodedSourceLRU) get(key string) (decodedSourceEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.items[key]; ok {
+		c.ll.MoveToFront(elem)
+		return elem.Value.(decodedSourceEntry), true
+	}
+	return decodedSourceEntry{}, false
+}
+
+func (c *decodedSourceLRU) set(entry decodedSourceEntry) {
+	if entry.key == "" || entry.img == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.items[entry.key]; ok {
+		c.ll.MoveToFront(elem)
+		elem.Value = entry
+		return
+	}
+	elem := c.ll.PushFront(entry)
+	c.items[entry.key] = elem
+	for c.ll.Len() > c.max {
+		back := c.ll.Back()
+		if back == nil {
+			break
+		}
+		c.ll.Remove(back)
+		delete(c.items, back.Value.(decodedSourceEntry).key)
+	}
+}
+
 // Separate priority lanes so background thumbnail generation never stalls main page turns.
 var (
 	displayResizeSem = make(chan struct{}, clampWorkers(runtime.NumCPU(), 2, 6))
@@ -332,4 +387,139 @@ func resizeAndEncode(raw []byte, ext string, targetW int, cacheKey string) (data
 	out := buf.Bytes()
 	globalMediaCache.set(fullKey, out, ct)
 	return out, ct, true, nil
+}
+
+func subImageOrCrop(src image.Image, rect image.Rectangle) image.Image {
+	type subImager interface {
+		SubImage(r image.Rectangle) image.Image
+	}
+	if si, ok := src.(subImager); ok {
+		return si.SubImage(rect)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
+	xdraw.Copy(dst, image.Point{}, src, rect, xdraw.Src, nil)
+	return dst
+}
+
+// sliceAndEncodeStrip returns a vertical strip [origY, origY+origH) scaled to targetW (or original width if targetW==0).
+// Multiple strips of the same tall image reuse globalDecodedSourceCache so the image is decoded only once.
+func sliceAndEncodeStrip(raw []byte, ext string, targetW, origY, origH int, cacheKey string) ([]byte, string, error) {
+	ext = strings.ToLower(ext)
+	if origY < 0 {
+		origY = 0
+	}
+	if origH <= 0 {
+		return nil, "", fmt.Errorf("invalid strip height %d", origH)
+	}
+
+	stripKey := fmt.Sprintf("%s|w=%d|y=%d|h=%d", cacheKey, targetW, origY, origH)
+	if cached, ct, ok := globalMediaCache.get(stripKey); ok {
+		return cached, ct, nil
+	}
+
+	srcKey := fmt.Sprintf("%s|src|w=%d", cacheKey, targetW)
+	entry, ok := globalDecodedSourceCache.get(srcKey)
+	if !ok {
+		displayResizeSem <- struct{}{}
+		entry, ok = globalDecodedSourceCache.get(srcKey)
+		if !ok {
+			dim := probeDimensionFromReader(bytes.NewReader(raw), ext)
+			var img image.Image
+			var decErr error
+
+			// If targetW > 0 and native resize succeeds, decode the smaller resized image once.
+			if targetW > 0 && (ext == ".psd" || dim.Width == 0 || dim.Width > targetW) {
+				if resizedBytes, _, handled := nativeFastResize(raw, ext, dim.Width, dim.Height, targetW); handled {
+					img, _, decErr = image.Decode(bytes.NewReader(resizedBytes))
+				}
+			}
+			if img == nil {
+				fullImg, err := decodeImageBytes(raw, ext)
+				if err != nil {
+					<-displayResizeSem
+					return nil, "", err
+				}
+				b := fullImg.Bounds()
+				if dim.Width <= 0 {
+					dim.Width = b.Dx()
+				}
+				if dim.Height <= 0 {
+					dim.Height = b.Dy()
+				}
+				if targetW > 0 && b.Dx() > targetW {
+					dstW := targetW
+					dstH := int(int64(b.Dy()) * int64(dstW) / int64(b.Dx()))
+					if dstH < 1 {
+						dstH = 1
+					}
+					dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+					xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), fullImg, b, xdraw.Src, nil)
+					img = dst
+				} else {
+					img = fullImg
+				}
+			}
+			if decErr != nil {
+				<-displayResizeSem
+				return nil, "", decErr
+			}
+			if dim.Width <= 0 || dim.Height <= 0 {
+				b := img.Bounds()
+				dim.Width, dim.Height = b.Dx(), b.Dy()
+			}
+			entry = decodedSourceEntry{
+				key:   srcKey,
+				img:   img,
+				origW: dim.Width,
+				origH: dim.Height,
+			}
+			globalDecodedSourceCache.set(entry)
+		}
+		<-displayResizeSem
+	}
+
+	b := entry.img.Bounds()
+	srcH := b.Dy()
+	origTotalH := entry.origH
+	if origTotalH <= 0 {
+		origTotalH = srcH
+	}
+
+	sy0 := int(int64(origY) * int64(srcH) / int64(origTotalH))
+	sy1 := int(int64(origY+origH) * int64(srcH) / int64(origTotalH))
+	if sy0 < 0 {
+		sy0 = 0
+	}
+	if sy1 > srcH {
+		sy1 = srcH
+	}
+	if sy1 <= sy0 {
+		sy1 = sy0 + 1
+		if sy1 > srcH {
+			sy0 = srcH - 1
+			sy1 = srcH
+		}
+	}
+
+	stripRect := image.Rect(b.Min.X, b.Min.Y+sy0, b.Max.X, b.Min.Y+sy1)
+	stripImg := subImageOrCrop(entry.img, stripRect)
+
+	var buf bytes.Buffer
+	var ct string
+	if isImageOpaque(stripImg, ext) {
+		if err := jpeg.Encode(&buf, stripImg, &jpeg.Options{Quality: 88}); err != nil {
+			return nil, "", err
+		}
+		ct = "image/jpeg"
+	} else {
+		enc := &png.Encoder{CompressionLevel: png.BestSpeed}
+		if err := enc.Encode(&buf, stripImg); err != nil {
+			return nil, "", err
+		}
+		ct = "image/png"
+	}
+
+	out := buf.Bytes()
+	globalMediaCache.set(stripKey, out, ct)
+	return out, ct, nil
 }
