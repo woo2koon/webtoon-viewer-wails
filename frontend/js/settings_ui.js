@@ -982,10 +982,40 @@ function closeInfoModal() {
 }
 
 const panelInfoBtn = document.getElementById('panel-info-btn');
+const infoCheckUpdateBtn = document.getElementById('info-check-update-btn');
 if (infoBtn) infoBtn.onclick = openInfoModal;
 if (panelInfoBtn) panelInfoBtn.onclick = openInfoModal;
 if (infoModalCloseBtn) infoModalCloseBtn.onclick = closeInfoModal;
 if (infoModalCloseX) infoModalCloseX.onclick = closeInfoModal;
+if (infoCheckUpdateBtn) {
+    infoCheckUpdateBtn.onclick = async () => {
+        const api = getViewerAPI();
+        if (!api || typeof api.checkForUpdates !== 'function') {
+            showToast('업데이트 확인 기능을 사용할 수 없습니다.', 'alert');
+            return;
+        }
+        const prevText = infoCheckUpdateBtn.textContent;
+        infoCheckUpdateBtn.disabled = true;
+        infoCheckUpdateBtn.textContent = '확인 중...';
+        try {
+            const res = await api.checkForUpdates();
+            if (res && res.update_available) {
+                closeInfoModal();
+                showUpdateModal(res);
+            } else if (res && res.error) {
+                showToast('업데이트 확인에 실패했습니다.', 'alert');
+            } else {
+                showToast('현재 최신 버전을 사용 중입니다.', 'check');
+            }
+        } catch (err) {
+            console.error('Manual update check failed:', err);
+            showToast('업데이트 확인 중 오류가 발생했습니다.', 'alert');
+        } finally {
+            infoCheckUpdateBtn.disabled = false;
+            infoCheckUpdateBtn.textContent = prevText;
+        }
+    };
+}
 if (infoModalBackdrop) {
     infoModalBackdrop.onclick = (e) => {
         if (e.target === infoModalBackdrop) closeInfoModal();

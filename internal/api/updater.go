@@ -34,6 +34,7 @@ type updateState struct {
 	mu                   sync.Mutex
 	downloadedUpdatePath string
 	updateMountPoint     string
+	updateExtractDir     string
 	newAppPath           string
 }
 
@@ -208,6 +209,7 @@ func (u *updateState) startDownload(ctx context.Context, downloadURL string) boo
 		u.mu.Lock()
 		u.downloadedUpdatePath = destPath
 		u.updateMountPoint = ""
+		u.updateExtractDir = ""
 		u.newAppPath = ""
 		u.mu.Unlock()
 
@@ -286,35 +288,63 @@ func (u *updateState) startDownload(ctx context.Context, downloadURL string) boo
 			}
 		}
 
-		if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(destPath), ".dmg") {
-			emitProgress(100, "설치 패키지 마운트 및 검증 중...")
-			mountDir := filepath.Join(tempDir, "webtoon_viewer_update_mount")
-			_ = exec.Command("hdiutil", "detach", mountDir, "-force").Run()
-			_ = os.MkdirAll(mountDir, 0o755)
+		if runtime.GOOS == "darwin" {
+			lowerDest := strings.ToLower(destPath)
+			if strings.HasSuffix(lowerDest, ".dmg") {
+				emitProgress(100, "설치 패키지 마운트 및 검증 중...")
+				mountDir := filepath.Join(tempDir, "webtoon_viewer_update_mount")
+				_ = exec.Command("hdiutil", "detach", mountDir, "-force").Run()
+				_ = os.MkdirAll(mountDir, 0o755)
 
-			cmd := exec.Command("hdiutil", "attach", destPath, "-nobrowse", "-readonly", "-mountpoint", mountDir)
-			out, mountErr := cmd.CombinedOutput()
-			if mountErr != nil {
-				fmt.Printf("[UPDATER_ERR] DMG 마운트 실패: %s\n", string(out))
-				emitFailed("설치 패키지 마운트에 실패했습니다.")
-				return
-			}
-
-			appInMount := filepath.Join(mountDir, "WebtoonViewerPro.app")
-			if _, statErr := os.Stat(appInMount); statErr != nil {
-				entries, _ := os.ReadDir(mountDir)
-				for _, entry := range entries {
-					if strings.HasSuffix(entry.Name(), ".app") {
-						appInMount = filepath.Join(mountDir, entry.Name())
-						break
-					}
+				cmd := exec.Command("hdiutil", "attach", destPath, "-nobrowse", "-readonly", "-mountpoint", mountDir)
+				out, mountErr := cmd.CombinedOutput()
+				if mountErr != nil {
+					fmt.Printf("[UPDATER_ERR] DMG 마운트 실패: %s\n", string(out))
+					emitFailed("설치 패키지 마운트에 실패했습니다.")
+					return
 				}
-			}
 
-			u.mu.Lock()
-			u.updateMountPoint = mountDir
-			u.newAppPath = appInMount
-			u.mu.Unlock()
+				appInMount := findAppBundleInDir(mountDir)
+				if appInMount == "" {
+					_ = exec.Command("hdiutil", "detach", mountDir, "-force").Run()
+					emitFailed("설치 패키지에서 앱(.app)을 찾을 수 없습니다.")
+					return
+				}
+
+				u.mu.Lock()
+				u.updateMountPoint = mountDir
+				u.newAppPath = appInMount
+				u.mu.Unlock()
+			} else if strings.HasSuffix(lowerDest, ".zip") {
+				emitProgress(100, "설치 패키지 압축 해제 및 검증 중...")
+				extractDir := filepath.Join(tempDir, "webtoon_viewer_update_extract")
+				_ = os.RemoveAll(extractDir)
+				if mkErr := os.MkdirAll(extractDir, 0o755); mkErr != nil {
+					emitFailed("임시 폴더 생성에 실패했습니다.")
+					return
+				}
+
+				cmd := exec.Command("/usr/bin/ditto", "-xk", destPath, extractDir)
+				out, zipErr := cmd.CombinedOutput()
+				if zipErr != nil {
+					fmt.Printf("[UPDATER_ERR] ZIP 압축 해제 실패: %s\n", string(out))
+					_ = os.RemoveAll(extractDir)
+					emitFailed("설치 패키지 압축 해제에 실패했습니다.")
+					return
+				}
+
+				appInExtract := findAppBundleInDir(extractDir)
+				if appInExtract == "" {
+					_ = os.RemoveAll(extractDir)
+					emitFailed("압축 해제된 패키지에서 앱(.app)을 찾을 수 없습니다.")
+					return
+				}
+
+				u.mu.Lock()
+				u.updateExtractDir = extractDir
+				u.newAppPath = appInExtract
+				u.mu.Unlock()
+			}
 		}
 
 		if ctx != nil {
@@ -327,14 +357,19 @@ func (u *updateState) startDownload(ctx context.Context, downloadURL string) boo
 func (u *updateState) cancel() bool {
 	u.mu.Lock()
 	mountPoint := u.updateMountPoint
+	extractDir := u.updateExtractDir
 	dmgPath := u.downloadedUpdatePath
 	u.updateMountPoint = ""
+	u.updateExtractDir = ""
 	u.downloadedUpdatePath = ""
 	u.newAppPath = ""
 	u.mu.Unlock()
 
 	if mountPoint != "" && runtime.GOOS == "darwin" {
 		_ = exec.Command("hdiutil", "detach", mountPoint, "-force").Run()
+	}
+	if extractDir != "" {
+		_ = os.RemoveAll(extractDir)
 	}
 	if dmgPath != "" {
 		_ = os.Remove(dmgPath)
@@ -347,6 +382,7 @@ func (u *updateState) applyAndRelaunch(ctx context.Context) bool {
 	exePath := u.downloadedUpdatePath
 	newApp := u.newAppPath
 	mountPoint := u.updateMountPoint
+	extractDir := u.updateExtractDir
 	u.mu.Unlock()
 
 	if runtime.GOOS == "darwin" {
@@ -391,13 +427,17 @@ if [ -n %q ]; then
     hdiutil detach %q -force 2>/dev/null || true
 fi
 
+if [ -n %q ]; then
+    rm -rf %q 2>/dev/null || true
+fi
+
 if [ -f %q ]; then
     rm -f %q 2>/dev/null || true
 fi
 
 open -n %q
 rm -f "$0" 2>/dev/null || true
-`, pid, newApp, targetApp, targetApp, targetApp, newApp, targetApp, targetApp, targetApp, targetApp, mountPoint, mountPoint, exePath, exePath, targetApp)
+`, pid, newApp, targetApp, targetApp, targetApp, newApp, targetApp, targetApp, targetApp, targetApp, mountPoint, mountPoint, extractDir, extractDir, exePath, exePath, targetApp)
 
 		scriptPath := filepath.Join(os.TempDir(), fmt.Sprintf("webtoon_relaunch_%d.sh", pid))
 		if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
@@ -448,6 +488,25 @@ rm -f "$0" 2>/dev/null || true
 func isInstallerAssetName(p string) bool {
 	lower := strings.ToLower(filepath.Base(p))
 	return strings.HasSuffix(lower, ".msi") || strings.Contains(lower, "setup") || strings.Contains(lower, "installer")
+}
+
+func findAppBundleInDir(dir string) string {
+	for _, preferred := range []string{"WebtoonViewerPro.app", "Webtoon Viewer Pro.app"} {
+		candidate := filepath.Join(dir, preferred)
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasSuffix(entry.Name(), ".app") {
+			return filepath.Join(dir, entry.Name())
+		}
+	}
+	return ""
 }
 
 func sanitizeDownloadFilename(downloadURL string) string {
