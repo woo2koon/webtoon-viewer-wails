@@ -626,6 +626,9 @@ if (document.readyState === 'loading') {
     applyPlatformShortcuts();
 }
 
+let dismissedUpdateVersion = null;
+let lastUpdateCheckAt = 0;
+
 function showUpdateModal(updateInfo) {
     const backdrop = document.getElementById('update-modal-backdrop');
     if (!backdrop) return;
@@ -655,6 +658,9 @@ function showUpdateModal(updateInfo) {
     }
 
     const closeModal = () => {
+        if (updateInfo && updateInfo.version) {
+            dismissedUpdateVersion = updateInfo.version;
+        }
         backdrop.classList.remove('show');
         setTimeout(() => { backdrop.style.display = 'none'; }, 200);
         const api = getViewerAPI();
@@ -1038,6 +1044,28 @@ window.getIsCompareMode = () => isCompareMode;
 window.getIsScrollSync = () => isScrollSync;
 window.triggerOpenDialog = triggerOpenDialog;
 
+async function checkForUpdatesInBackground(force = false) {
+    const api = getViewerAPI();
+    if (!api || typeof api.checkForUpdates !== 'function') return;
+
+    const backdrop = document.getElementById('update-modal-backdrop');
+    if (backdrop && backdrop.classList.contains('show')) return;
+
+    const now = Date.now();
+    if (!force && now - lastUpdateCheckAt < 5 * 60 * 1000) return;
+    lastUpdateCheckAt = now;
+
+    try {
+        const res = await api.checkForUpdates();
+        if (res && res.update_available) {
+            if (res.version && res.version === dismissedUpdateVersion) return;
+            showUpdateModal(res);
+        }
+    } catch (e) {
+        console.error("Update check failed", e);
+    }
+}
+
 // ============================================================
 //  애플리케이션 초기화
 // ============================================================
@@ -1090,13 +1118,9 @@ async function initialize() {
             }
         }
 
-        if (api) {
-            api.checkForUpdates().then(res => {
-                if (res && res.update_available) {
-                    showUpdateModal(res);
-                }
-            }).catch(e => console.error("Update check failed", e));
-        }
+        checkForUpdatesInBackground(true);
+        setInterval(() => checkForUpdatesInBackground(false), 10 * 60 * 1000);
+        window.addEventListener('focus', () => checkForUpdatesInBackground(false));
     } catch (e) {
         await tLog(`❌ Initialization failed: ${e.message}`);
         console.error(e);
