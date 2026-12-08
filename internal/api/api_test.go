@@ -551,6 +551,16 @@ func TestUpdaterVersionAndChecksum(t *testing.T) {
 	if err := verifyFileSHA256(samplePath, "0000000000000000000000000000000000000000000000000000000000000000"); err == nil {
 		t.Fatalf("verifyFileSHA256 expected mismatch error")
 	}
+
+	if !isInstallerAssetName("WebtoonViewerPro_Setup_v3.3.35.exe") {
+		t.Fatalf("expected Setup exe to be detected as installer")
+	}
+	if !isInstallerAssetName("WebtoonViewerPro.msi") {
+		t.Fatalf("expected msi to be detected as installer")
+	}
+	if isInstallerAssetName("WebtoonViewerPro_v3.3.35_Windows.exe") {
+		t.Fatalf("expected standalone Windows exe not to be detected as installer")
+	}
 }
 
 func TestBuildLaunchOpenPayloadFlagOnly(t *testing.T) {

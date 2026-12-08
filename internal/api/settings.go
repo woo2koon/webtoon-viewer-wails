@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-const AppVersion = "3.3.34"
+const AppVersion = "3.3.35"
 
 var (
 	settingsMu          sync.Mutex

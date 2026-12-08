@@ -419,6 +419,19 @@ rm -f "$0" 2>/dev/null || true
 
 	if exePath != "" {
 		if _, err := os.Stat(exePath); err == nil {
+			if runtime.GOOS == "windows" && !isInstallerAssetName(exePath) {
+				if curExe, exeErr := os.Executable(); exeErr == nil {
+					if selfErr := launchWindowsSelfUpdate(os.Getpid(), exePath, filepath.Clean(curExe)); selfErr != nil {
+						if ctx != nil {
+							wailsruntime.EventsEmit(ctx, "update:failed", selfErr.Error())
+						}
+						return false
+					}
+					time.Sleep(300 * time.Millisecond)
+					os.Exit(0)
+					return true
+				}
+			}
 			if launchErr := LaunchInstaller(exePath); launchErr != nil {
 				if ctx != nil {
 					wailsruntime.EventsEmit(ctx, "update:failed", launchErr.Error())
@@ -430,6 +443,11 @@ rm -f "$0" 2>/dev/null || true
 	time.Sleep(500 * time.Millisecond)
 	os.Exit(0)
 	return true
+}
+
+func isInstallerAssetName(p string) bool {
+	lower := strings.ToLower(filepath.Base(p))
+	return strings.HasSuffix(lower, ".msi") || strings.Contains(lower, "setup") || strings.Contains(lower, "installer")
 }
 
 func sanitizeDownloadFilename(downloadURL string) string {
