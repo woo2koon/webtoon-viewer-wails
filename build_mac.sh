@@ -1,7 +1,8 @@
 #!/bin/bash
 set -e
 
-APP_VERSION="3.3.30"
+APP_VERSION=$(sed -n 's/.*"productVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' wails.json | head -n 1)
+APP_VERSION="${APP_VERSION:-3.3.32}"
 echo "=== Webtoon Viewer Pro v${APP_VERSION} (macOS Wails) 빌드 및 DMG 패키징 시작 ==="
 
 echo "[1/3] Wails Universal 바이너리 빌드 중..."

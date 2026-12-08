@@ -1,0 +1,136 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main, master]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test (Go + Frontend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run Go unit tests
+        run: go test -count=1 ./internal/...
+
+      - name: Check frontend JS syntax
+        run: |
+          node --check frontend/wails_bridge.js
+          for f in frontend/js/*.js; do
+            node --check "$f"
+          done
+
+  release-windows:
+    name: Build Windows
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+
+      - name: Build Windows binary
+        run: wails build -platform windows/amd64 -clean
+
+      - name: Package & checksum Windows artifact
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $dest = "WebtoonViewerPro_v${ver}_Windows.exe"
+          Copy-Item "build/bin/WebtoonViewerPro.exe" $dest
+          $hash = (Get-FileHash -Algorithm SHA256 $dest).Hash.ToLower()
+          "$hash  $dest" | Out-File -Encoding ascii "windows.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            WebtoonViewerPro_v*_Windows.exe
+            windows.sha256
+
+  release-macos:
+    name: Build macOS
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+
+      - name: Build macOS universal binary
+        run: wails build -platform darwin/universal -clean
+
+      - name: Package & checksum macOS artifact
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          APP_BUNDLE="build/bin/Webtoon Viewer Pro.app"
+          if [ ! -d "$APP_BUNDLE" ]; then
+            APP_BUNDLE="build/bin/WebtoonViewerPro.app"
+          fi
+          OUT_ZIP="WebtoonViewerPro_v${VER}_macOS.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$OUT_ZIP"
+          shasum -a 256 "$OUT_ZIP" > macos.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            WebtoonViewerPro_v*_macOS.zip
+            macos.sha256
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [release-windows, release-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Generate combined checksums.txt
+        run: |
+          mkdir -p release_files
+          cp artifacts/release-windows/WebtoonViewerPro_v*_Windows.exe release_files/
+          cp artifacts/release-macos/WebtoonViewerPro_v*_macOS.zip release_files/
+          cat artifacts/release-windows/windows.sha256 artifacts/release-macos/macos.sha256 > release_files/checksums.txt
+          cat release_files/checksums.txt
+
+      - name: Upload Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release_files/*

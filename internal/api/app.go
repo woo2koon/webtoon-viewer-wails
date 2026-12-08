@@ -272,11 +272,6 @@ func (a *App) SelectCaptureDir() string {
 	return strings.ReplaceAll(NormalizeFSPath(folderPath), `\`, `/`)
 }
 
-// ProcessDroppedPaths is preserved for pywebview API compatibility; native drops arrive via wails:files-dropped.
-func (a *App) ProcessDroppedPaths() *OpenResult {
-	return nil
-}
-
 func (a *App) OpenFileLocation(path string) bool {
 	return OpenFileLocation(path)
 }

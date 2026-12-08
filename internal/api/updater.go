@@ -2,12 +2,16 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -20,6 +24,11 @@ import (
 )
 
 const releasesURL = "https://api.github.com/repos/woo2koon/webtoon-viewer/releases"
+
+var (
+	releaseChecksumsMu sync.Mutex
+	releaseChecksums   = map[string]string{} // downloadURL -> checksum asset URL
+)
 
 type updateState struct {
 	mu                   sync.Mutex
@@ -134,26 +143,42 @@ func CheckForUpdates() map[string]any {
 	isMac := runtime.GOOS == "darwin"
 	for _, cand := range candidates {
 		var downloadURL string
+		var checksumURL string
 		for _, asset := range cand.rel.Assets {
 			fname := strings.ToLower(asset.Name)
-			if isMac {
-				if strings.HasSuffix(fname, ".dmg") || strings.HasSuffix(fname, ".pkg") || (strings.Contains(fname, "mac") && strings.HasSuffix(fname, ".zip")) {
-					downloadURL = asset.BrowserDownloadURL
-					break
+			if fname == "checksums.txt" || fname == "sha256sums.txt" || strings.HasSuffix(fname, ".sha256") {
+				if checksumURL == "" {
+					checksumURL = asset.BrowserDownloadURL
 				}
-			} else {
-				if strings.HasSuffix(fname, ".exe") || strings.HasSuffix(fname, ".msi") {
-					downloadURL = asset.BrowserDownloadURL
-					break
+				continue
+			}
+			if downloadURL == "" {
+				if isMac {
+					if strings.HasSuffix(fname, ".dmg") || strings.HasSuffix(fname, ".pkg") || (strings.Contains(fname, "mac") && strings.HasSuffix(fname, ".zip")) {
+						downloadURL = asset.BrowserDownloadURL
+					}
+				} else {
+					if strings.HasSuffix(fname, ".exe") || strings.HasSuffix(fname, ".msi") {
+						downloadURL = asset.BrowserDownloadURL
+					}
 				}
 			}
 		}
 		if downloadURL != "" {
-			return map[string]any{
+			if checksumURL != "" {
+				releaseChecksumsMu.Lock()
+				releaseChecksums[downloadURL] = checksumURL
+				releaseChecksumsMu.Unlock()
+			}
+			res := map[string]any{
 				"update_available": true,
 				"version":          cand.tag,
 				"download_url":     downloadURL,
 			}
+			if checksumURL != "" {
+				res["checksum_url"] = checksumURL
+			}
+			return res
 		}
 	}
 
@@ -177,11 +202,7 @@ func (u *updateState) startDownload(ctx context.Context, downloadURL string) boo
 		}
 
 		tempDir := os.TempDir()
-		parts := strings.Split(downloadURL, "/")
-		filename := parts[len(parts)-1]
-		if filename == "" {
-			filename = "WebtoonViewerPro_Update"
-		}
+		filename := sanitizeDownloadFilename(downloadURL)
 		destPath := filepath.Join(tempDir, filename)
 
 		u.mu.Lock()
@@ -251,6 +272,19 @@ func (u *updateState) startDownload(ctx context.Context, downloadURL string) boo
 			}
 		}
 		_ = outFile.Close()
+
+		releaseChecksumsMu.Lock()
+		checksumURL := releaseChecksums[downloadURL]
+		releaseChecksumsMu.Unlock()
+		if checksumURL != "" {
+			emitProgress(100, "다운로드 파일 무결성(SHA-256) 검증 중...")
+			if verifyErr := verifyDownloadedChecksum(destPath, filename, checksumURL); verifyErr != nil {
+				_ = os.Remove(destPath)
+				fmt.Printf("[UPDATER_ERR] 체크섬 검증 실패: %v\n", verifyErr)
+				emitFailed("업데이트 파일 무결성 검증에 실패했습니다.")
+				return
+			}
+		}
 
 		if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(destPath), ".dmg") {
 			emitProgress(100, "설치 패키지 마운트 및 검증 중...")
@@ -336,9 +370,21 @@ while kill -0 %d 2>/dev/null; do
 done
 
 if [ -d %q ]; then
-    rm -rf %q
-    /usr/bin/ditto %q %q
-    xattr -dr com.apple.quarantine %q 2>/dev/null || true
+    BACKUP_APP="%s.bak.$$"
+    rm -rf "$BACKUP_APP"
+    if [ -d %q ]; then
+        mv %q "$BACKUP_APP" || exit 1
+    fi
+    if /usr/bin/ditto %q %q; then
+        xattr -dr com.apple.quarantine %q 2>/dev/null || true
+        rm -rf "$BACKUP_APP"
+    else
+        rm -rf %q
+        if [ -d "$BACKUP_APP" ]; then
+            mv "$BACKUP_APP" %q
+        fi
+        exit 1
+    fi
 fi
 
 if [ -n %q ]; then
@@ -350,9 +396,10 @@ if [ -f %q ]; then
 fi
 
 open -n %q
-`, pid, newApp, targetApp, newApp, targetApp, targetApp, mountPoint, mountPoint, exePath, exePath, targetApp)
+rm -f "$0" 2>/dev/null || true
+`, pid, newApp, targetApp, targetApp, targetApp, newApp, targetApp, targetApp, targetApp, targetApp, mountPoint, mountPoint, exePath, exePath, targetApp)
 
-		scriptPath := filepath.Join(os.TempDir(), "webtoon_relaunch.sh")
+		scriptPath := filepath.Join(os.TempDir(), fmt.Sprintf("webtoon_relaunch_%d.sh", pid))
 		if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
 			if ctx != nil {
 				wailsruntime.EventsEmit(ctx, "update:failed", err.Error())
@@ -383,4 +430,97 @@ open -n %q
 	time.Sleep(500 * time.Millisecond)
 	os.Exit(0)
 	return true
+}
+
+func sanitizeDownloadFilename(downloadURL string) string {
+	var rawName string
+	if u, err := url.Parse(downloadURL); err == nil && u.Path != "" {
+		rawName = path.Base(u.Path)
+	} else {
+		trimmed := strings.SplitN(downloadURL, "?", 2)[0]
+		parts := strings.Split(trimmed, "/")
+		rawName = parts[len(parts)-1]
+	}
+	base := filepath.Base(strings.TrimSpace(rawName))
+	if base == "" || base == "." || base == "/" || base == `\` {
+		return "WebtoonViewerPro_Update"
+	}
+	return base
+}
+
+func parseChecksumFile(content, targetFilename string) (string, bool) {
+	targetLower := strings.ToLower(filepath.Base(targetFilename))
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		hash := strings.ToLower(fields[0])
+		if len(hash) != 64 {
+			continue
+		}
+		if _, err := hex.DecodeString(hash); err != nil {
+			continue
+		}
+		// Single-hash .sha256 file (hash only)
+		if len(fields) == 1 {
+			return hash, true
+		}
+		fname := strings.TrimPrefix(fields[1], "*")
+		if strings.ToLower(filepath.Base(fname)) == targetLower {
+			return hash, true
+		}
+	}
+	return "", false
+}
+
+func verifyFileSHA256(filePath, expectedHex string) error {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	actual := hex.EncodeToString(h.Sum(nil))
+	if !strings.EqualFold(actual, strings.TrimSpace(expectedHex)) {
+		return fmt.Errorf("sha256 mismatch: expected %s, got %s", expectedHex, actual)
+	}
+	return nil
+}
+
+func verifyDownloadedChecksum(destPath, filename, checksumURL string) error {
+	client := &http.Client{Timeout: 15 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, checksumURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "WebtoonViewerUpdater")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("checksum fetch HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+
+	expected, ok := parseChecksumFile(string(body), filename)
+	if !ok {
+		return fmt.Errorf("no matching sha256 entry for %s", filename)
+	}
+	return verifyFileSHA256(destPath, expected)
 }

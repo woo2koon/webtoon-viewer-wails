@@ -15,28 +15,27 @@
         return app[method](...args);
     }
 
-    function createApiObject() {
+    function createViewerAPI() {
         return {
-            check_for_updates: () => callApp('CheckForUpdates'),
-            start_update_download: (url) => callApp('StartUpdateDownload', url),
-            download_and_install_update: (url) => callApp('DownloadAndInstallUpdate', url),
-            cancel_update: () => callApp('CancelUpdate'),
-            apply_update_and_relaunch: () => callApp('ApplyUpdateAndRelaunch'),
-            get_settings: () => callApp('GetSettings'),
-            save_settings: (settings) => callApp('SaveSettings', settings),
-            open_folder_dialog: () => callApp('OpenFolderDialog'),
-            open_file_dialog: () => callApp('OpenFileDialog'),
-            open_history_path: (path, isZip) => callApp('OpenHistoryPath', path, Boolean(isZip)),
-            select_capture_dir: () => callApp('SelectCaptureDir'),
-            process_dropped_paths: () => callApp('ProcessDroppedPaths'),
-            open_file_location: (path) => callApp('OpenFileLocation', path),
-            get_image_data: (path) => callApp('GetImageData', path),
-            convert_psd_data: (dataStr) => callApp('ConvertPsdData', dataStr),
-            save_image: (dataUrl, filename) => callApp('SaveImage', dataUrl, filename),
-            capture_original_region: (req) => callApp('CaptureOriginalRegion', req),
-            open_new_window: () => callApp('OpenNewWindow'),
-            get_launch_open_payload: () => callApp('GetLaunchOpenPayload'),
-            debug_log: (msg) => callApp('DebugLog', String(msg))
+            checkForUpdates: () => callApp('CheckForUpdates'),
+            startUpdateDownload: (url) => callApp('StartUpdateDownload', url),
+            downloadAndInstallUpdate: (url) => callApp('DownloadAndInstallUpdate', url),
+            cancelUpdate: () => callApp('CancelUpdate'),
+            applyUpdateAndRelaunch: () => callApp('ApplyUpdateAndRelaunch'),
+            getSettings: () => callApp('GetSettings'),
+            saveSettings: (settings) => callApp('SaveSettings', settings),
+            openFolderDialog: () => callApp('OpenFolderDialog'),
+            openFileDialog: () => callApp('OpenFileDialog'),
+            openHistoryPath: (path, isZip) => callApp('OpenHistoryPath', path, Boolean(isZip)),
+            selectCaptureDir: () => callApp('SelectCaptureDir'),
+            openFileLocation: (path) => callApp('OpenFileLocation', path),
+            getImageData: (path) => callApp('GetImageData', path),
+            convertPsdData: (dataStr) => callApp('ConvertPsdData', dataStr),
+            saveImage: (dataUrl, filename) => callApp('SaveImage', dataUrl, filename),
+            captureOriginalRegion: (req) => callApp('CaptureOriginalRegion', req),
+            openNewWindow: () => callApp('OpenNewWindow'),
+            getLaunchOpenPayload: () => callApp('GetLaunchOpenPayload'),
+            debugLog: (msg) => callApp('DebugLog', String(msg))
         };
     }
 
@@ -147,9 +146,9 @@
 
     function setupIfReady(dispatchEvent) {
         if (getApp() && bindRuntimeEvents()) {
-            window.pywebview = { api: createApiObject() };
+            window.viewerAPI = createViewerAPI();
             if (dispatchEvent) {
-                window.dispatchEvent(new CustomEvent('pywebviewready'));
+                window.dispatchEvent(new CustomEvent('viewerapiready'));
             }
             return true;
         }

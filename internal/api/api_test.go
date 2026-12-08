@@ -3,6 +3,8 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"image"
 	"image/color"
 	"image/png"
@@ -12,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"sync"
 	"testing"
 )
 
@@ -100,6 +103,7 @@ func TestSettingsLifecycleAndSync(t *testing.T) {
 
 func TestZipOpenAndMediaHandler(t *testing.T) {
 	tmp := t.TempDir()
+	defer CloseZipReaderCache()
 	zipPath := filepath.Join(tmp, "episode_1.cbz")
 
 	zf, err := os.Create(zipPath)
@@ -418,5 +422,139 @@ func TestMediaStripSlicingHandler(t *testing.T) {
 	}
 	if cfg2.Width != 400 || cfg2.Height != 500 {
 		t.Fatalf("expected 400x500 strip 2, got %dx%d", cfg2.Width, cfg2.Height)
+	}
+}
+
+func TestZipReaderCacheHitAndInvalidation(t *testing.T) {
+	tmp := t.TempDir()
+	defer CloseZipReaderCache()
+	zipPath := filepath.Join(tmp, "cached.cbz")
+
+	writeZip := func(entries map[string][]byte) {
+		CloseZipReaderCache()
+		zf, err := os.Create(zipPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zw := zip.NewWriter(zf)
+		for name, content := range entries {
+			w, err := zw.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write(content); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := zf.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeZip(map[string][]byte{
+		"01.png": []byte("first-version-1"),
+		"02.png": []byte("first-version-2"),
+	})
+
+	if !MediaExists(zipPath + "::01.png") {
+		t.Fatalf("expected 01.png to exist in cached zip")
+	}
+	if MediaExists(zipPath + "::99.png") {
+		t.Fatalf("expected 99.png to not exist in cached zip")
+	}
+
+	// Concurrent reads hitting the same cached *zip.ReadCloser
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			name := "01.png"
+			want := "first-version-1"
+			if idx%2 == 1 {
+				name = "02.png"
+				want = "first-version-2"
+			}
+			got, err := readZipEntryBytes(zipPath, name)
+			if err != nil {
+				t.Errorf("readZipEntryBytes(%s) failed: %v", name, err)
+				return
+			}
+			if string(got) != want {
+				t.Errorf("readZipEntryBytes(%s) = %q, want %q", name, string(got), want)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	// Rewrite archive with different size -> cache must invalidate cleanly
+	writeZip(map[string][]byte{
+		"01.png": []byte("second-version-updated-payload"),
+	})
+	got, err := readZipEntryBytes(zipPath, "01.png")
+	if err != nil {
+		t.Fatalf("read after rewrite failed: %v", err)
+	}
+	if string(got) != "second-version-updated-payload" {
+		t.Fatalf("expected updated entry after rewrite, got %q", string(got))
+	}
+}
+
+func TestSaveCaptureRegionPixelLimitGuard(t *testing.T) {
+	err := SaveCaptureRegion(CaptureRegionRequest{
+		Width:    20000,
+		Height:   10000, // 200M pixels > 128M limit
+		Format:   "png",
+		Filename: "oom_guard.png",
+		Slices:   []CaptureSlice{{RawPath: "dummy.png", SrcW: 1, SrcH: 1, DestW: 20000, DestH: 10000}},
+	})
+	if err == nil {
+		t.Fatalf("expected SaveCaptureRegion to reject oversized total pixel count")
+	}
+}
+
+func TestUpdaterVersionAndChecksum(t *testing.T) {
+	if compareVersions(parseVersionParts("v3.3.32"), parseVersionParts("3.3.31")) <= 0 {
+		t.Fatalf("expected 3.3.32 > 3.3.31")
+	}
+	if compareVersions(parseVersionParts("3.3.31"), parseVersionParts("3.3.31")) != 0 {
+		t.Fatalf("expected equal versions to compare 0")
+	}
+	if compareVersions(parseVersionParts("3.2.99"), parseVersionParts("3.3.0")) >= 0 {
+		t.Fatalf("expected 3.2.99 < 3.3.0")
+	}
+
+	if got := sanitizeDownloadFilename("https://github.com/org/repo/releases/download/v1.0.0/App_Setup.exe?token=abc"); got != "App_Setup.exe" {
+		t.Fatalf("unexpected sanitized filename: %q", got)
+	}
+
+	tmp := t.TempDir()
+	samplePath := filepath.Join(tmp, "WebtoonViewerPro_Setup.exe")
+	payload := []byte("verified-installer-bytes")
+	if err := os.WriteFile(samplePath, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(payload)
+	hexSum := hex.EncodeToString(sum[:])
+
+	checksumList := "# release checksums\n" + hexSum + "  WebtoonViewerPro_Setup.exe\n"
+	parsed, ok := parseChecksumFile(checksumList, "WebtoonViewerPro_Setup.exe")
+	if !ok || parsed != hexSum {
+		t.Fatalf("parseChecksumFile failed: ok=%v parsed=%q want=%q", ok, parsed, hexSum)
+	}
+	if err := verifyFileSHA256(samplePath, parsed); err != nil {
+		t.Fatalf("verifyFileSHA256 expected pass, got: %v", err)
+	}
+	if err := verifyFileSHA256(samplePath, "0000000000000000000000000000000000000000000000000000000000000000"); err == nil {
+		t.Fatalf("verifyFileSHA256 expected mismatch error")
+	}
+}
+
+func TestBuildLaunchOpenPayloadFlagOnly(t *testing.T) {
+	if got := BuildLaunchOpenPayload([]string{"--flag", ""}); got != nil {
+		t.Fatalf("expected nil payload for flag-only args, got %#v", got)
 	}
 }

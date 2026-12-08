@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -383,19 +382,7 @@ func MediaExists(filePath string) bool {
 	}
 	if strings.Contains(filePath, "::") {
 		parts := strings.SplitN(filePath, "::", 2)
-		zipPath := NormalizeFSPath(parts[0])
-		internalPath := parts[1]
-		r, err := zip.OpenReader(zipPath)
-		if err != nil {
-			return false
-		}
-		defer r.Close()
-		for _, f := range r.File {
-			if f.Name == internalPath {
-				return true
-			}
-		}
-		return false
+		return zipEntryExists(parts[0], parts[1])
 	}
 	norm := NormalizeFSPath(filePath)
 	info, err := os.Stat(norm)
@@ -403,23 +390,7 @@ func MediaExists(filePath string) bool {
 }
 
 func readZipEntryBytes(zipPath, internalPath string) ([]byte, error) {
-	r, err := zip.OpenReader(NormalizeFSPath(zipPath))
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-
-	for _, f := range r.File {
-		if f.Name == internalPath {
-			rc, openErr := f.Open()
-			if openErr != nil {
-				return nil, openErr
-			}
-			defer rc.Close()
-			return io.ReadAll(rc)
-		}
-	}
-	return nil, os.ErrNotExist
+	return readZipEntryBytesCached(zipPath, internalPath)
 }
 
 func mimeForExt(ext string) string {

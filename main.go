@@ -59,6 +59,7 @@ func main() {
 		OnStartup: app.Startup,
 		OnBeforeClose: func(_ context.Context) bool {
 			app.SaveCurrentWindowState()
+			api.CloseZipReaderCache()
 			return false
 		},
 		Bind: []any{

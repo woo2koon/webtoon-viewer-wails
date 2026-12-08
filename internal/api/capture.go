@@ -68,8 +68,11 @@ func SaveCaptureRegion(req CaptureRegionRequest) error {
 	if req.Width <= 0 || req.Height <= 0 || len(req.Slices) == 0 {
 		return errors.New("invalid capture region request")
 	}
-	const maxAxis = 65536
-	if req.Width > maxAxis || req.Height > maxAxis {
+	const (
+		maxAxis          = 65536
+		maxCapturePixels = 128_000_000 // ~512MB RGBA ceiling to prevent OOM
+	)
+	if req.Width > maxAxis || req.Height > maxAxis || int64(req.Width)*int64(req.Height) > maxCapturePixels {
 		return fmt.Errorf("capture dimensions exceed limit: %dx%d", req.Width, req.Height)
 	}
 

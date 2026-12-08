@@ -1,0 +1,2423 @@
+/* ============================================================
+ *  Base Styles (consolidated from index.html)
+ * ============================================================ */
+/* 로컬 폰트 정의 */
+@font-face {
+    font-family: 'Pretendard';
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+    src: url('fonts/Pretendard-Regular.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'Pretendard';
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+    src: url('fonts/Pretendard-Bold.woff2') format('woff2');
+}
+
+:root {
+    /* 라이트 모드 (기본, Dark Mode OFF) */
+    --bg-color: #cbd5e1;
+    --text-color: #1f2937;
+    --text-muted: #6b7280;
+    --viewer-bg: #e2e8f0;
+    --panel-bg: rgba(255, 255, 255, 0.62);
+    --panel-border: rgba(255, 255, 255, 0.7);
+    --panel-text: #1f2937;
+    --panel-shadow: rgba(0, 0, 0, 0.08);
+    --panel-group-label: #6b7280;
+    --accent-color: #007aff; 
+    --container-width: 690px;
+    --btn-secondary-bg: #cbd5e1;
+    --btn-secondary-text: #0f172a;
+    --btn-secondary-hover: #b0bec5;
+    --divider-color: rgba(0, 0, 0, 0.08);
+    --dir-box-bg: rgba(249, 250, 251, 0.60);
+    --dir-box-border: rgba(229, 231, 235, 0.7);
+    --dir-box-text: #4b5563;
+    --dropdown-bg: #ffffff;
+    --dropdown-border: #d1d5db;
+    --dropdown-text: #1f2937;
+    --context-bg: rgba(255, 255, 255, 0.94);
+    --context-border: rgba(255, 255, 255, 0.7);
+    --context-text: #1f2937;
+    --context-hover-bg: #007aff;
+    --context-hover-text: #ffffff;
+    --sidebar-bg: rgba(255, 255, 255, 0.62);
+    --sidebar-border: rgba(229, 231, 235, 0.7);
+}
+
+body.dark-mode {
+    /* 다크 모드 (Dark Mode ON) */
+    color-scheme: dark;
+    --bg-color: #1a1a1a;
+    --text-color: #eee;
+    --text-muted: #aaa;
+    --viewer-bg: #000000;
+    --panel-bg: rgba(25, 25, 28, 0.65);
+    --panel-border: rgba(255, 255, 255, 0.15);
+    --panel-text: #eee;
+    --panel-shadow: rgba(0, 0, 0, 0.6);
+    --panel-group-label: #aaa;
+    --btn-secondary-bg: rgba(68, 68, 68, 0.65);
+    --btn-secondary-text: #ccc;
+    --btn-secondary-hover: rgba(85, 85, 85, 0.85);
+    --divider-color: rgba(255, 255, 255, 0.1);
+    --dir-box-bg: rgba(34, 34, 34, 0.60);
+    --dir-box-border: rgba(255, 255, 255, 0.1);
+    --dir-box-text: #888888;
+    --dropdown-bg: #2a2a2a;
+    --dropdown-border: #444444;
+    --dropdown-text: #eee;
+    --context-bg: rgba(36, 36, 40, 0.94);
+    --context-border: rgba(255, 255, 255, 0.15);
+    --context-text: #ddd;
+    --context-hover-bg: #007aff;
+    --context-hover-text: #ffffff;
+    --sidebar-bg: rgba(26, 26, 26, 0.65);
+    --sidebar-border: rgba(255, 255, 255, 0.15);
+}
+
+html {
+    overflow-y: scroll;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+html:has(body.compare-mode),
+html:has(body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).has-images) {
+    overflow: hidden !important;
+}
+body {
+    margin: 0; padding: 0; background-color: var(--bg-color); color: var(--text-color);
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Malgun Gothic", sans-serif;
+    min-height: 100vh;
+    overflow: visible;
+    transition: background-color 0.3s ease, color 0.3s ease;
+}
+button, input, select, textarea {
+    font-family: inherit;
+}
+
+/* 뷰어 컨테이너 (이음새 제거) */
+#viewer-container {
+    margin: 0 auto; display: flex; flex-direction: column;
+    background-color: var(--viewer-bg) !important; min-height: 100vh;
+    font-size: 0; line-height: 0; 
+    transition: background-color 0.3s ease;
+}
+body.view-mode-fit #viewer-container { width: 100%; max-width: var(--container-width); }
+body.view-mode-original #viewer-container { width: fit-content; min-width: 100%; max-width: none; align-items: center; }
+
+/* 페이지 단위 컨테이너 및 컷 간격/구분선 */
+.webtoon-page {
+    display: flex; flex-direction: column; margin: 0; padding: 0;
+    background: transparent; flex-shrink: 0;
+    line-height: 0; font-size: 0;
+}
+body.spacing-collapsed .webtoon-page {
+    margin-bottom: 0 !important;
+    border-bottom: none !important;
+}
+body:not(.spacing-collapsed) .webtoon-page {
+    margin-bottom: 20px !important;
+    position: relative !important;
+}
+body:not(.spacing-collapsed) .webtoon-page:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    bottom: -12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 80px;
+    height: 3px;
+    background-color: #94a3b8;
+    border-radius: 2px;
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+/* 이미지 및 심리스 캔버스 스타일 */
+.viewer-image, .seamless-canvas {
+    display: block; width: 100%; margin: 0; padding: 0; border: none;
+    margin-bottom: 0;
+    vertical-align: bottom;
+    transform: none;
+    image-rendering: auto;
+}
+
+/* 사이드바 */
+#nav-trigger { position: fixed; top: 0; right: 0; bottom: 0; width: 35px; z-index: 300; display: none; }
+#nav-sidebar {
+    position: fixed; top: 0; right: 0; bottom: 0; width: 110px;
+    background-color: var(--sidebar-bg); border-left: 1px solid var(--sidebar-border); z-index: 301;
+    transform: translateX(100%); transition: transform 0.3s, background-color 0.3s;
+    display: flex; flex-direction: column; gap: 5px; padding: 15px 10px; box-sizing: border-box;
+    overflow-y: auto;
+    position: relative; /* 자식 absolute 기준이 되기 위해 명시 */
+}
+#nav-trigger:hover ~ #nav-sidebar, #nav-sidebar:hover { transform: translateX(0); }
+
+.nav-thumb-item { position: relative; cursor: pointer; border-radius: 6px; overflow: hidden; background: #000; flex-shrink: 0; border: 1px solid var(--panel-border); }
+.nav-thumb-item img { width: 100%; display: block; opacity: 0.7; transition: opacity 0.2s; }
+.nav-thumb-item:hover img, .nav-thumb-item.active img { opacity: 1; }
+.nav-thumb-item.active { border: 2px solid var(--accent-color); }
+.thumb-label {
+    position: absolute; top: 4px; left: 4px; 
+    background: rgba(0,0,0,0.8); color: white; border-radius: 4px;
+    font-size: 11px; padding: 2px 6px; font-weight: bold; pointer-events: none;
+}
+
+
+/* 설정 패널 */
+#menu-btn {
+    position: fixed; 
+    top: 20px; 
+    left: 23px; /* 맥 버튼 자리를 피해서 오른쪽으로 밀어줍니다 */
+    z-index: 200;
+    background: var(--panel-bg); color: var(--panel-text); border: 1px solid var(--panel-border); border-radius: 50%;
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    width: 50px; height: 50px; font-size: 24px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px var(--panel-shadow); transition: transform 0.2s, background-color 0.3s, color 0.3s, border-color 0.3s;
+}
+#menu-btn:hover { transform: scale(1.1); }
+
+#settings-panel {
+    position: fixed; 
+    top: 80px; 
+    left: 80px; /* 버튼 라인에 맞춰서 정렬 */
+    width: 240px;
+    background-color: var(--panel-bg); color: var(--panel-text); padding: 16px 20px;
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    border-radius: 12px; z-index: 199; display: none; 
+    box-shadow: 0 10px 30px var(--panel-shadow);
+    border: 1px solid var(--panel-border);
+    transition: background-color 0.3s, color 0.3s, border-color 0.3s;
+}
+#settings-panel.show { display: block; }
+
+.panel-title { font-size: 17px; font-weight: bold; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; color: var(--panel-text); }
+
+.action-btn { 
+    width: 100%; padding: 10px 12px; margin-bottom: 6px; 
+    border: none; border-radius: 8px; cursor: pointer; 
+    font-weight: bold; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    transition: background-color 0.2s, filter 0.2s, border-color 0.2s;
+    white-space: nowrap;
+}
+.btn-primary { background-color: var(--accent-color); color: white; }
+.btn-primary:hover { filter: brightness(1.1); }
+.btn-secondary { background-color: var(--btn-secondary-bg); color: var(--btn-secondary-text); border: 1px solid var(--panel-border); box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+.btn-secondary:hover { background-color: var(--btn-secondary-hover); }
+
+.group-label { font-size: 13px; color: var(--panel-group-label); margin-top: 14px; margin-bottom: 6px; display: flex; justify-content: space-between; }
+
+.toggle-row {
+    display: flex; justify-content: space-between; align-items: center;
+    height: 42px;
+    padding: 0;
+    border-bottom: 1px solid var(--divider-color);
+    cursor: pointer;
+    margin: 0;
+    box-sizing: border-box;
+}
+.toggle-row:last-child { border-bottom: none; }
+.toggle-text {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1;
+    margin: 0;
+    display: flex;
+    align-items: center;
+}
+
+/* 토글 스위치 CSS */
+.toggle-switch {
+    appearance: none; width: 44px; height: 24px; background: #555;
+    border-radius: 24px; position: relative; cursor: pointer; outline: none;
+    transition: background 0.3s; margin: 0;
+    flex-shrink: 0;
+}
+.toggle-switch::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 20px; height: 20px; background: white; border-radius: 50%;
+    transition: transform 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+.toggle-switch:checked { background: var(--accent-color); }
+.toggle-switch:checked::after { transform: translateX(20px); }
+
+/* 슬라이더 영역 */
+.btn-group { display: flex; gap: 10px; margin-bottom: 6px; }
+.size-select-btn { 
+    flex: 1; 
+    padding: 8px 10px; 
+    background: var(--btn-secondary-bg); 
+    border: 1px solid var(--panel-border); 
+    color: var(--btn-secondary-text); 
+    border-radius: 6px; 
+    cursor: pointer; 
+    font-weight: bold; 
+    font-size: 14px; 
+    transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+}
+.size-select-btn.active { background: var(--accent-color); color: white; border-color: var(--accent-color); }
+
+/* 원본 크기 모드 시 가로맞춤 슬라이더 및 수치 숨김 */
+body.view-mode-original #width-slider-container {
+    display: none !important;
+}
+body.view-mode-original #width-value {
+    display: none !important;
+}
+body.view-mode-original .btn-group {
+    margin-bottom: 0 !important;
+    padding-bottom: 12px !important;
+    border-bottom: 1px solid var(--divider-color) !important;
+}
+
+input[type=range] {
+    width: 100%;
+    margin: 8px 0 0 0;
+    padding: 0;
+    display: block;
+    box-sizing: border-box;
+    accent-color: var(--accent-color);
+    cursor: pointer;
+}
+.slider-labels {
+    display: flex;
+    width: 100%;
+    margin-top: 6px;
+    font-size: 11px;
+    color: #777;
+    font-weight: bold;
+    padding: 0;
+    box-sizing: border-box;
+}
+.slider-labels span {
+    flex: 1;
+}
+.slider-labels span:first-child {
+    text-align: left;
+}
+.slider-labels span:nth-child(2) {
+    text-align: center;
+}
+.slider-labels span:last-child {
+    text-align: right;
+}
+
+/* 로딩 화면 & 게이지바 */
+/* 로딩 화면 제거됨 */
+
+/* 드래그 오버레이 스타일 */
+#drop-overlay {
+position: fixed; top:0; left:0; width:100%; height:100%;
+background: rgba(30, 144, 255, 0.3); /* 푸른빛 투명 배경 */
+border: 4px dashed #1e90ff;
+display: none;
+flex-direction: column; align-items: center; justify-content: center;
+z-index: 10001; color: white;
+pointer-events: none; /* 드롭 이벤트를 방해하지 않도록 설정 */
+box-sizing: border-box;
+margin: 10px;
+width: calc(100% - 20px);
+height: calc(100% - 20px);
+border-radius: 20px;
+backdrop-filter: blur(4px);
+}
+.drop-icon { font-size: 80px; margin-bottom: 20px; filter: drop-shadow(0 0 10px rgba(0,0,0,0.5)); }
+.drop-text { font-size: 24px; font-weight: bold; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+/* 게이지바 스타일 제거됨 */
+
+/* 이어보기 / 연결 프로그램 열기 팝업 */
+#resume-modal, #launch-choice-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; display: none; justify-content: center; align-items: center; }
+.modal-content { background: #333; color: white; padding: 30px; border-radius: 12px; text-align: center; width: 300px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+.modal-buttons { display: flex; gap: 10px; margin-top: 20px; justify-content: center; }
+
+#hidden-file-input, #hidden-folder-input { display: none; }
+
+/* [수정] 초기 안내 메시지 간격 조정 */
+#message-box { 
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+    text-align: center; color: #888; 
+    width: calc(100% - 40px); max-width: 340px; box-sizing: border-box; 
+}
+#message-box h2 { 
+    font-size: 28px; 
+    margin-bottom: 30px; /* 제목과 설명 사이 간격을 넓힘 */
+    color: #ddd; 
+}
+#message-box p { font-size: 16px; margin-bottom: 30px; }
+body.has-images #message-box { display: none; }
+body.has-images #page-indicator { display: flex !important; align-items: center !important; justify-content: center !important; }
+#page-indicator { 
+    position: fixed; 
+    top: 27px; 
+    left: 85px; 
+    height: 36px;
+    line-height: 34px !important;
+    width: auto;
+    min-width: 50px;
+    white-space: nowrap;
+    padding: 0 16px;
+    box-sizing: border-box;
+    background: var(--panel-bg); color: var(--panel-text); 
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 4px 12px var(--panel-shadow);
+    border-radius: 18px; 
+    display: none; 
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 15px !important;
+    backdrop-filter: blur(16px) saturate(180%); 
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    z-index: 100; font-weight: 700 !important; pointer-events: none; 
+    transition: background-color 0.3s, color 0.3s, border-color 0.3s;
+}
+
+
+#selection-box {
+    position: fixed;
+    border: 2px dashed #007aff;
+    background: rgba(0, 122, 255, 0.2);
+    display: none;
+    z-index: 10000;
+    pointer-events: none;
+    /* [추가] 테두리 두께가 좌표 계산에 영향을 주지 않도록 설정 */
+    box-sizing: border-box; 
+}
+#selection-box.adjusting {
+    pointer-events: auto;
+    cursor: move;
+    border-style: solid;
+}
+#selection-size-badge {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    background: rgba(18, 20, 24, 0.84);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    white-space: nowrap;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+    display: none;
+}
+.crop-handle {
+    z-index: 10002;
+}
+#crop-handle-0, #crop-handle-2 { cursor: nwse-resize; }
+#crop-handle-1, #crop-handle-3 { cursor: nesw-resize; }
+body.crop-resizing-ew, body.crop-resizing-ew * { cursor: ew-resize !important; }
+body.crop-resizing-ns, body.crop-resizing-ns * { cursor: ns-resize !important; }
+
+#crop-ratio-toolbar {
+    position: fixed;
+    top: auto;
+    bottom: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    z-index: 10003;
+    background-color: var(--panel-bg);
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 10px 14px;
+    gap: 10px;
+    align-items: center;
+    box-shadow: 0 12px 32px var(--panel-shadow);
+    color: var(--panel-text);
+    font-size: 13px;
+    user-select: none;
+    pointer-events: auto;
+    white-space: nowrap;
+    transition: background-color 0.3s, color 0.3s, border-color 0.3s;
+}
+body.minimap-pinned #crop-ratio-toolbar {
+    left: calc(50% - 50px);
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned #crop-ratio-toolbar,
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned #poly-capture-toolbar {
+    left: 50% !important;
+    bottom: 116px !important;
+}
+#crop-ratio-toolbar .crop-dropdown {
+    min-width: 106px;
+}
+#crop-ratio-toolbar .crop-dropdown-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: 34px;
+    box-sizing: border-box;
+    background-color: var(--btn-secondary-bg);
+    color: var(--btn-secondary-text);
+    border: 1px solid var(--panel-border);
+    border-radius: 9px;
+    padding: 0 12px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    transition: background-color 0.2s, border-color 0.2s;
+}
+#crop-ratio-toolbar .crop-dropdown-trigger:hover {
+    background-color: var(--btn-secondary-hover);
+}
+#crop-ratio-toolbar .crop-dropdown.open .crop-dropdown-trigger svg {
+    transform: rotate(180deg);
+}
+#crop-ratio-toolbar .crop-dropdown-options {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    background-color: var(--dropdown-bg);
+    border: 1px solid var(--dropdown-border);
+    border-radius: 12px;
+    padding: 6px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+    display: none;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 4px;
+    z-index: 10005;
+}
+#crop-ratio-toolbar .crop-dropdown.open .crop-dropdown-options {
+    display: flex;
+}
+#crop-ratio-toolbar .crop-dropdown-option {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    min-width: 46px;
+    padding: 7px 6px 6px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--dropdown-text);
+    cursor: pointer;
+    text-align: center;
+    transition: background-color 0.15s, color 0.15s;
+}
+#crop-ratio-toolbar .crop-ratio-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 22px;
+}
+#crop-ratio-toolbar .crop-ratio-icon svg {
+    display: block;
+    overflow: visible;
+}
+#crop-ratio-toolbar .crop-dropdown-option:hover {
+    background-color: var(--btn-secondary-hover);
+}
+#crop-ratio-toolbar .crop-dropdown-option.active {
+    background-color: var(--accent-color);
+    color: #ffffff;
+}
+#crop-custom-inputs {
+    display: none;
+    align-items: center;
+    gap: 6px;
+}
+#crop-custom-inputs input {
+    width: 54px;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 8px;
+    border-radius: 9px;
+    border: 1px solid var(--dropdown-border);
+    background-color: var(--dropdown-bg);
+    color: var(--dropdown-text);
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+    outline: none;
+    font-variant-numeric: tabular-nums;
+}
+#crop-custom-inputs input:focus {
+    border-color: var(--accent-color);
+}
+#crop-custom-inputs input::-webkit-outer-spin-button,
+#crop-custom-inputs input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+#btn-crop-rotate {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    box-sizing: border-box;
+    background-color: var(--btn-secondary-bg);
+    color: var(--btn-secondary-text);
+    border: 1px solid var(--panel-border);
+    border-radius: 9px;
+    padding: 0 12px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.2s, transform 0.1s;
+}
+#btn-crop-rotate:hover {
+    background-color: var(--btn-secondary-hover);
+}
+#btn-crop-rotate:active {
+    transform: scale(0.95);
+}
+#crop-ratio-toolbar .crop-toolbar-divider {
+    width: 1px;
+    height: 22px;
+    background: var(--divider-color);
+    margin: 0 2px;
+}
+#crop-ratio-toolbar .poly-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 700;
+    border-radius: 9px;
+    border: none;
+    cursor: pointer;
+    transition: background-color 0.2s, filter 0.2s, transform 0.1s;
+}
+#crop-ratio-toolbar .poly-btn:active {
+    transform: scale(0.97);
+}
+#crop-ratio-toolbar .poly-btn-confirm {
+    background-color: #34c759;
+    color: #ffffff;
+    display: none;
+}
+#crop-ratio-toolbar .poly-btn-confirm:hover {
+    filter: brightness(1.08);
+}
+#crop-ratio-toolbar .poly-btn-cancel {
+    background-color: var(--btn-secondary-bg);
+    color: var(--btn-secondary-text);
+    border: 1px solid var(--panel-border);
+}
+#crop-ratio-toolbar .poly-btn-cancel:hover {
+    background-color: var(--btn-secondary-hover);
+}
+
+/* [자유형 캡처 오버레이 및 핸들 스타일] */
+#poly-capture-svg {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 10001;
+    display: none;
+}
+.poly-handle {
+    position: fixed;
+    width: 10px;
+    height: 10px;
+    background: #007aff;
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,122,255,0.4);
+    cursor: move;
+    z-index: 10002;
+    transform: translate(-50%, -50%);
+    display: none;
+    user-select: none;
+    touch-action: none;
+    transition: transform 0.1s ease, background 0.15s ease;
+}
+.poly-handle::after {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: -6px;
+    right: -6px;
+    bottom: -6px;
+    border-radius: 50%;
+}
+.poly-handle:hover, .poly-handle.dragging {
+    transform: translate(-50%, -50%) scale(1.3);
+    background: #34c759;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.7), 0 0 0 2px rgba(52,199,89,0.5);
+}
+#poly-capture-toolbar {
+    position: fixed;
+    display: none;
+    z-index: 10003;
+    background: rgba(20, 20, 20, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 8px;
+    padding: 6px 12px;
+    gap: 8px;
+    align-items: center;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 500;
+    user-select: none;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+}
+#poly-capture-toolbar .poly-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 5px;
+    border: none;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+}
+#poly-capture-toolbar .poly-btn:active {
+    transform: scale(0.95);
+}
+#poly-capture-toolbar .poly-btn-confirm {
+    background: #34c759;
+    color: #ffffff;
+}
+#poly-capture-toolbar .poly-btn-cancel {
+    background: rgba(255, 255, 255, 0.15);
+    color: #eeeeee;
+}
+#poly-capture-toolbar .poly-tip {
+    color: #aaa;
+    font-size: 11px;
+    margin-right: 4px;
+}
+
+/* [원형 스코프(돋보기) 스타일] */
+#capture-loupe {
+    position: fixed;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(0, 122, 255, 0.8);
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 10006;
+    display: none;
+    background: #111;
+}
+#capture-loupe-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+#capture-loupe .loupe-crosshair-h {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 100%;
+    height: 1px;
+    background: rgba(255, 59, 48, 0.85);
+    box-shadow: 0 0 2px rgba(0,0,0,0.8);
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+#capture-loupe .loupe-crosshair-v {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 1px;
+    height: 100%;
+    background: rgba(255, 59, 48, 0.85);
+    box-shadow: 0 0 2px rgba(0,0,0,0.8);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+#capture-loupe .loupe-center-dot {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    border: 1px solid #ff3b30;
+    background: transparent;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+/* 선택 모드일 때 마우스 커서 변경 */
+body.selecting, body.poly-selecting { cursor: crosshair; }
+
+/* 웹툰 영역 내에서 텍스트나 이미지가 선택되는 것 방지 */
+#viewer-container {
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
+}
+
+/* 이미지 자체가 마우스에 끌려오는 현상 방지 */
+.viewer-image {
+    -webkit-user-drag: none;
+    -khtml-user-drag: none;
+    -moz-user-drag: none;
+    -o-user-drag: none;
+    -webkit-user-drag: none;
+}
+
+/* 아이콘 공통 스타일 */
+.icon {
+    width: 18px;
+    height: 18px;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    vertical-align: middle;
+    flex-shrink: 0;
+    display: inline-block;
+    pointer-events: none;
+}
+.icon.spin {
+    animation: icon-spin 1s linear infinite;
+}
+@keyframes icon-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* 커스텀 드롭다운 */
+.custom-dropdown {
+    position: relative;
+    user-select: none;
+}
+.dropdown-trigger {
+    background: var(--dropdown-bg);
+    color: var(--dropdown-text);
+    border: 1px solid var(--dropdown-border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-weight: bold;
+    cursor: pointer;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 60px;
+    gap: 6px;
+    transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+}
+.dropdown-trigger:hover {
+    border-color: var(--accent-color);
+    background: var(--btn-secondary-hover);
+}
+.dropdown-options {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    background: var(--dropdown-bg);
+    border: 1px solid var(--dropdown-border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px var(--panel-shadow);
+    z-index: 1000;
+    overflow: hidden;
+    min-width: 80px;
+    animation: fadeInDropdown 0.15s ease-out;
+}
+@keyframes fadeInDropdown {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.dropdown-option {
+    padding: 8px 14px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--dropdown-text);
+    transition: background 0.15s, color 0.15s;
+}
+.dropdown-option:hover {
+    background: var(--accent-color);
+    color: #fff;
+}
+.dropdown-option.active {
+    background: rgba(0, 122, 255, 0.15);
+    color: var(--accent-color);
+}
+.custom-dropdown.open .dropdown-options {
+    display: block;
+}
+.custom-dropdown.open .dropdown-trigger svg {
+    transform: rotate(180deg);
+}
+
+/* 업데이트 알림 UI */
+#update-notification {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #222;
+    color: #fff;
+    padding: 16px 20px;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+    border: 1px solid var(--accent-color);
+    z-index: 10002;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    animation: slideUp 0.3s ease-out;
+    max-width: 300px;
+}
+#update-notification .title { font-weight: bold; font-size: 16px; color: var(--accent-color); display: flex; align-items: center; gap: 8px; }
+#update-notification .desc { font-size: 13px; color: #ccc; line-height: 1.4; }
+#update-notification .buttons { display: flex; gap: 8px; justify-content: flex-end; }
+
+@keyframes slideUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* BetterDisplay 스타일 macOS 네이티브 인플레이스 업데이트 창 */
+#update-modal-backdrop {
+    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+    background: rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 100005;
+    display: none;
+    align-items: center; justify-content: center;
+    opacity: 0; transition: opacity 0.2s ease;
+}
+#update-modal-backdrop.show {
+    display: flex; opacity: 1;
+}
+
+.mac-update-window {
+    background: #ffffff;
+    color: #1f2937;
+    width: 440px;
+    max-width: 92vw;
+    border-radius: 14px;
+    box-shadow: 0 20px 48px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.08);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transform: scale(0.96);
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+}
+#update-modal-backdrop.show .mac-update-window {
+    transform: scale(1);
+}
+
+body.dark-mode .mac-update-window {
+    background: #252528;
+    color: #f3f4f6;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.1);
+}
+
+.mac-window-header {
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    border-bottom: 1px solid rgba(0,0,0,0.06);
+    background: rgba(246, 246, 248, 0.95);
+}
+body.dark-mode .mac-window-header {
+    background: rgba(44, 44, 48, 0.95);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+
+.mac-traffic-lights {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    width: 52px;
+}
+.traffic-light {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    display: inline-block;
+}
+.traffic-light.close {
+    background: #ff5f56;
+    border: 1px solid #e0443e;
+    cursor: pointer;
+}
+.traffic-light.min {
+    background: #ffbd2e;
+    border: 1px solid #dea123;
+}
+.traffic-light.max {
+    background: #27c93f;
+    border: 1px solid #1aab29;
+}
+
+.mac-window-title {
+    color: #374151;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+body.dark-mode .mac-window-title {
+    color: #d1d5db;
+}
+
+.mac-window-body {
+    padding: 22px 22px 20px 22px;
+    display: flex;
+    gap: 18px;
+    align-items: flex-start;
+}
+
+.update-icon-col {
+    flex-shrink: 0;
+}
+
+.update-app-icon {
+    width: 62px;
+    height: 62px;
+    border-radius: 14px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    object-fit: contain;
+    background: #fff;
+}
+
+.update-info-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.update-state-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #111827;
+    margin-bottom: 4px;
+    line-height: 1.25;
+}
+body.dark-mode .update-state-title {
+    color: #f9fafb;
+}
+
+.update-state-subtitle {
+    font-size: 12.5px;
+    color: #6b7280;
+    line-height: 1.4;
+    margin-bottom: 12px;
+}
+body.dark-mode .update-state-subtitle {
+    color: #9ca3af;
+}
+
+.update-progress-wrap {
+    margin-bottom: 16px;
+    width: 100%;
+}
+
+.update-progress-track {
+    height: 8px;
+    background: rgba(0, 0, 0, 0.08);
+    border-radius: 4px;
+    overflow: hidden;
+    position: relative;
+}
+body.dark-mode .update-progress-track {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.update-progress-bar {
+    height: 100%;
+    background: #007aff;
+    border-radius: 4px;
+    transition: width 0.15s ease-out;
+    width: 0%;
+}
+
+.update-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    align-items: center;
+}
+
+.mac-pill-btn {
+    border-radius: 18px;
+    padding: 6px 18px;
+    font-size: 13px;
+    font-weight: 600;
+    border: none;
+    cursor: pointer;
+    outline: none;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mac-pill-btn.primary {
+    background: #007aff;
+    color: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 122, 255, 0.3);
+}
+.mac-pill-btn.primary:hover:not(:disabled) {
+    background: #0066d6;
+}
+.mac-pill-btn.primary:active:not(:disabled) {
+    background: #0052b3;
+    transform: scale(0.98);
+}
+.mac-pill-btn.primary:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.mac-pill-btn.secondary {
+    background: rgba(0, 0, 0, 0.06);
+    color: #4b5563;
+}
+body.dark-mode .mac-pill-btn.secondary {
+    background: rgba(255, 255, 255, 0.1);
+    color: #e5e7eb;
+}
+.mac-pill-btn.secondary:hover {
+    background: rgba(0, 0, 0, 0.1);
+}
+body.dark-mode .mac-pill-btn.secondary:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+/* 제품 정보 모달 스타일 */
+
+#panel-info-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.2s, background-color 0.2s, transform 0.2s;
+}
+#panel-info-btn:hover {
+    color: var(--accent-color);
+    background-color: var(--btn-secondary-hover);
+    transform: scale(1.1);
+}
+
+.info-modal-backdrop {
+    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+    background: rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 100000; display: none;
+    align-items: center; justify-content: center;
+    opacity: 0; transition: opacity 0.2s ease;
+}
+.info-modal-backdrop.show {
+    display: flex; opacity: 1;
+}
+
+.info-modal-content {
+    background: #ffffff; color: #1f2937;
+    border: 1px solid #d1d5db;
+    border-radius: 16px; width: 440px; max-width: 90vw;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+    transform: scale(0.95); transition: transform 0.2s ease, background-color 0.3s, color 0.3s, border-color 0.3s;
+}
+body.dark-mode .info-modal-content {
+    background: #1e1e22 !important;
+    color: #eee !important;
+    border: 1px solid rgba(255, 255, 255, 0.15) !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7) !important;
+}
+.info-modal-backdrop.show .info-modal-content {
+    transform: scale(1);
+}
+
+.info-modal-header {
+    padding: 16px 20px; border-bottom: 1px solid var(--divider-color);
+    display: flex; align-items: center; justify-content: space-between;
+}
+.info-modal-title { font-size: 16px; font-weight: bold; color: var(--panel-text); }
+.info-modal-close-x {
+    background: none; border: none; font-size: 22px; color: var(--text-muted);
+    cursor: pointer; padding: 0 4px; line-height: 1; transition: color 0.2s;
+}
+.info-modal-close-x:hover { color: var(--panel-text); }
+
+.info-modal-body { padding: 24px 24px 16px 24px; }
+
+.info-app-hero { display: flex; align-items: center; gap: 20px; margin-bottom: 20px; }
+.info-app-logo { width: 84px; height: 84px; object-fit: contain; flex-shrink: 0; }
+.info-app-text { display: flex; flex-direction: column; gap: 3px; }
+.info-app-title { margin: 0; font-size: 22px; font-weight: 700; color: var(--accent-color); }
+.info-app-subtitle { margin: 0; font-size: 14px; font-weight: 600; color: var(--panel-text); }
+.info-app-version { margin: 4px 0 0 0; font-size: 13px; color: var(--text-muted); }
+.info-app-tech { margin: 0; font-size: 12px; color: var(--text-muted); opacity: 0.8; }
+
+.info-license-section { margin-top: 16px; border-top: 1px solid var(--divider-color); padding-top: 16px; }
+.info-license-heading { margin: 0 0 10px 0; font-size: 14px; font-weight: bold; color: var(--panel-text); }
+.info-license-grid { display: flex; flex-direction: column; gap: 6px; }
+.info-license-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--panel-text); }
+.info-license-badge { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: var(--btn-secondary-bg); color: var(--btn-secondary-text); font-weight: 600; }
+
+.info-copyright { margin-top: 20px; text-align: center; font-size: 12px; color: var(--text-muted); opacity: 0.75; }
+
+.info-modal-footer {
+    padding: 12px 20px 16px 20px; display: flex; justify-content: flex-end;
+}
+
+/* 최근 열어본 파일 목록 */
+#recent-history-box {
+    display: none;
+    width: 240px;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 4px 14px var(--panel-shadow);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    text-align: left;
+    box-sizing: border-box;
+}
+#recent-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--panel-group-label);
+}
+#btn-clear-history {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+}
+#btn-clear-history:hover {
+    color: #ef4444;
+    background: rgba(239, 68, 68, 0.1);
+}
+#recent-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 185px;
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+#recent-history-list::-webkit-scrollbar { display: none; }
+.recent-history-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+    color: var(--panel-text);
+    font-size: 12px;
+    transition: background-color 0.15s;
+}
+.recent-history-item:hover {
+    background: var(--btn-secondary-hover);
+}
+.recent-history-icon {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    opacity: 0.8;
+}
+.recent-history-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.recent-history-name {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.recent-history-path {
+    font-size: 10px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.recent-history-del {
+    flex-shrink: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s, color 0.15s;
+}
+.recent-history-item:hover .recent-history-del {
+    opacity: 1;
+}
+.recent-history-del:hover {
+    color: #ef4444;
+}
+
+/* 가로 보기 모드 */
+body:not(.compare-mode).horizontal-mode.has-images,
+body:not(.compare-mode).two-page-mode.has-images {
+    overflow: hidden !important;
+}
+body:not(.compare-mode).horizontal-mode.has-images #viewer-container {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100vh !important;
+    min-height: 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scroll-snap-type: x mandatory;
+    margin: 0 !important;
+    padding: 0 !important;
+    scrollbar-width: none !important;
+    background-color: var(--bg-color) !important;
+}
+body:not(.compare-mode).horizontal-mode.has-images #viewer-container::-webkit-scrollbar {
+    display: none !important;
+}
+body.minimap-pinned:not(.compare-mode).horizontal-mode.has-images #viewer-container {
+    width: 100% !important;
+}
+body:not(.compare-mode).horizontal-mode.has-images .webtoon-page {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    scroll-snap-align: center;
+    background: var(--bg-color) !important;
+    box-shadow: none !important;
+}
+body:not(.compare-mode).horizontal-mode.has-images .webtoon-page::after {
+    display: none !important;
+}
+body:not(.compare-mode).horizontal-mode.has-images .viewer-image {
+    width: auto !important;
+    height: auto !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain !important;
+    margin: 0 !important;
+}
+
+/* 두쪽 보기 (출판물 만화) 모드 */
+body:not(.compare-mode).two-page-mode.has-images #viewer-container {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100vh !important;
+    min-height: 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scroll-snap-type: x mandatory;
+    margin: 0 !important;
+    padding: 0 !important;
+    scrollbar-width: none !important;
+    background-color: var(--bg-color) !important;
+}
+body:not(.compare-mode).two-page-mode.has-images #viewer-container::-webkit-scrollbar {
+    display: none !important;
+}
+body.minimap-pinned:not(.compare-mode).two-page-mode.has-images #viewer-container {
+    width: 100% !important;
+}
+body:not(.compare-mode).two-page-mode.has-images .webtoon-page {
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: 100% !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    background: var(--bg-color) !important;
+    box-shadow: none !important;
+}
+body:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos="single"] {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    justify-content: center !important;
+    scroll-snap-align: start;
+}
+body:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos="left"] {
+    flex: 0 0 50% !important;
+    width: 50% !important;
+    justify-content: flex-end !important;
+    scroll-snap-align: start;
+}
+body:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos="right"] {
+    flex: 0 0 50% !important;
+    width: 50% !important;
+    justify-content: flex-start !important;
+    scroll-snap-align: none;
+}
+body:not(.compare-mode).two-page-mode.has-images .webtoon-page::after {
+    display: none !important;
+}
+body:not(.compare-mode).two-page-mode.has-images .viewer-image {
+    width: auto !important;
+    height: auto !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain !important;
+    margin: 0 !important;
+}
+/* 가로 보기 / 두쪽 보기 + 원본 크기 모드 */
+body.view-mode-original:not(.compare-mode).horizontal-mode.has-images .webtoon-page,
+body.view-mode-original:not(.compare-mode).two-page-mode.has-images .webtoon-page {
+    overflow: auto !important;
+    align-items: flex-start !important;
+}
+body.view-mode-original:not(.compare-mode).horizontal-mode.has-images .webtoon-page {
+    justify-content: flex-start !important;
+}
+body.view-mode-original:not(.compare-mode).horizontal-mode.has-images .viewer-image,
+body.view-mode-original:not(.compare-mode).two-page-mode.has-images .viewer-image {
+    max-width: none !important;
+    max-height: none !important;
+    width: auto !important;
+    height: auto !important;
+    flex-shrink: 0 !important;
+    margin: auto !important;
+}
+body.view-mode-original:not(.compare-mode):not(.two-page-pan-active).two-page-mode.has-images .webtoon-page[data-spread-pos="left"] .viewer-image {
+    margin: auto 0 auto auto !important;
+}
+body.view-mode-original:not(.compare-mode):not(.two-page-pan-active).two-page-mode.has-images .webtoon-page[data-spread-pos="right"] .viewer-image {
+    margin: auto auto auto 0 !important;
+}
+/* 가로 보기 / 두쪽 보기 + 가로 맞춤 배율 확대/축소 */
+body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):not(.two-page-pan-active):is(.horizontal-mode, .two-page-mode).has-images .webtoon-page,
+body.view-mode-original:not(.compare-mode):not(.two-page-pan-active):is(.horizontal-mode, .two-page-mode).has-images .webtoon-page {
+    overflow: auto !important;
+    overscroll-behavior: contain !important;
+    align-items: flex-start !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):not(.two-page-pan-active).horizontal-mode.has-images .webtoon-page {
+    justify-content: flex-start !important;
+}
+body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):not(.two-page-pan-active):is(.horizontal-mode, .two-page-mode).has-images .webtoon-page::-webkit-scrollbar,
+body.view-mode-original:not(.compare-mode):not(.two-page-pan-active):is(.horizontal-mode, .two-page-mode).has-images .webtoon-page::-webkit-scrollbar {
+    display: none !important;
+}
+body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):is(.horizontal-mode, .two-page-mode).has-images .viewer-image {
+    max-width: none !important;
+    max-height: none !important;
+    width: auto !important;
+    height: auto !important;
+    flex-shrink: 0 !important;
+    margin: auto !important;
+}
+body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):not(.two-page-pan-active).two-page-mode.has-images .webtoon-page[data-spread-pos="left"] .viewer-image {
+    margin: auto 0 auto auto !important;
+}
+body.horizontal-fit-zoomed:not(.view-mode-original):not(.compare-mode):not(.two-page-pan-active).two-page-mode.has-images .webtoon-page[data-spread-pos="right"] .viewer-image {
+    margin: auto auto auto 0 !important;
+}
+/* 두쪽 보기 확대 시 스프레드 통합 패닝 */
+body.two-page-pan-active:not(.compare-mode).two-page-mode.has-images #viewer-container {
+    overflow-x: hidden !important;
+}
+body.two-page-pan-active:not(.compare-mode).two-page-mode.has-images .webtoon-page {
+    overflow: hidden !important;
+    align-items: center !important;
+}
+body.two-page-pan-active:not(.compare-mode).two-page-mode.has-images .webtoon-page.spread-pan-visible {
+    overflow: visible !important;
+    background: transparent !important;
+    content-visibility: visible !important;
+    contain: none !important;
+    z-index: 2;
+}
+body.two-page-pan-active:not(.compare-mode).two-page-mode.has-images .webtoon-page .viewer-image,
+body.two-page-pan-active:not(.compare-mode).two-page-mode.has-images .webtoon-page[data-spread-pos] .viewer-image {
+    margin: 0 !important;
+}
+#two-page-options {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--divider-color);
+}
+#two-page-options.show {
+    display: flex;
+}
+.two-page-sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--panel-text);
+}
+.two-page-dir-group {
+    display: flex;
+    gap: 4px;
+}
+.two-page-pill-btn {
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--panel-border);
+    background: var(--btn-secondary-bg);
+    color: var(--btn-secondary-text);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.two-page-pill-btn.active {
+    background: var(--accent-color);
+    color: #fff;
+    border-color: var(--accent-color);
+}
+
+/* ============================================================
+ *  Viewer & Layout Overrides (consolidated from runtime stylePatch)
+ * ============================================================ */
+/* 1. 사이드바 스타일 */
+#nav-sidebar {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 5px !important;
+    overflow-y: auto !important;
+    flex-wrap: nowrap !important;
+    height: 100vh !important;
+    padding-bottom: 50px !important;
+    background: var(--sidebar-bg) !important;
+    border-left: 1px solid var(--sidebar-border) !important;
+    position: fixed; top: 0; right: 0; width: 100px; z-index: 301;
+    box-sizing: border-box !important;
+    transform: translateX(100%); transition: transform 0.3s;
+    
+    /* 스크롤바 숨기기 (영역 스크롤 기능은 유지) */
+    scrollbar-width: none !important; /* Firefox */
+    -ms-overflow-style: none !important; /* IE/Edge */
+}
+#nav-sidebar::-webkit-scrollbar {
+    display: none !important; /* Chrome, Safari, WebView2 */
+}
+#nav-trigger { position: fixed; top: 0; right: 0; bottom: 0; width: 35px; z-index: 300; display: none; }
+#nav-trigger:hover ~ #nav-sidebar, #nav-sidebar:hover { transform: translateX(0); }
+
+/* 미니맵 고정 상태 레이아웃 */
+body {
+    transition: padding-right 0.3s ease !important;
+}
+body.minimap-pinned {
+    padding-right: 100px !important;
+}
+body.minimap-pinned #nav-sidebar {
+    transform: translateX(0) !important;
+}
+
+/* 임시 레이아웃 변경 시 트랜지션 해제 클래스 */
+body.no-transition, body.no-transition * {
+    transition: none !important;
+}
+
+
+/* 미니맵 고정(핀) 버튼 스타일 */
+#btn-pin-minimap {
+    position: sticky !important;
+    top: 0px !important;
+    align-self: flex-end !important;
+    background: rgba(34, 34, 34, 0.85) !important;
+    border: 1px solid #444 !important;
+    border-radius: 50% !important;
+    width: 30px !important;
+    height: 30px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+    color: #888 !important;
+    z-index: 100 !important;
+    margin-bottom: 8px !important;
+    flex-shrink: 0 !important;
+    transition: background-color 0.2s, color 0.2s, transform 0.2s !important;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4) !important;
+}
+#btn-pin-minimap:hover {
+    background-color: #333 !important;
+    color: #fff !important;
+    transform: scale(1.1) !important;
+}
+#btn-pin-minimap.pinned {
+    color: #007aff !important;
+    background-color: rgba(0, 122, 255, 0.15) !important;
+    border-color: #007aff !important;
+}
+
+/* 개별 썸네일 내부의 뷰포트 시각화 오버레이 */
+.thumb-viewport-overlay {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0;
+    width: 100% !important;
+    height: 0;
+    border: 2px dashed #007aff !important;
+    background-color: rgba(0, 122, 255, 0.15) !important;
+    pointer-events: none !important;
+    z-index: 5 !important;
+    box-sizing: border-box !important;
+    display: block;
+    opacity: 0;
+}
+
+.nav-thumb-item {
+    position: relative !important;
+    flex-shrink: 0 !important;
+    height: auto !important;
+    margin-bottom: 10px !important;
+    border: 2px solid #333;
+    background: #000;
+    display: block !important;
+    border-radius: 4px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color 0.2s;
+}
+.nav-thumb-item.active { border: 2px solid #007aff !important; }
+.nav-thumb-item img {
+    width: 100% !important;
+    height: auto !important;
+    display: block !important;
+    transform: translateZ(0);
+}
+.thumb-label {
+    position: absolute !important;
+    top: 4px !important; left: 4px !important; z-index: 10 !important;
+    background: rgba(0, 0, 0, 0.8) !important; color: #fff !important;
+    padding: 3px 8px !important; border-radius: 4px !important;
+    font-size: 12px !important; font-weight: bold !important;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.5) !important;
+}
+.nav-thumb-item.active .thumb-label { background: #007aff !important; color: #fff !important; }
+
+/* 1.5. [추가] 이미지 로딩 스켈레톤 및 페이드인 스타일 */
+.image-wrapper {
+    position: relative !important;
+    width: 100% !important;
+    min-height: 800px !important;
+    background-color: #151515 !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+}
+
+.image-wrapper.skeleton::after {
+    content: "" !important;
+    position: absolute !important;
+    top: 0 !important; left: 0 !important;
+    width: 100% !important; height: 100% !important;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent) !important;
+    transform: translateX(-100%) !important;
+    animation: shimmer 1.5s infinite !important;
+}
+
+@keyframes shimmer {
+    100% { transform: translateX(100%) !important; }
+}
+
+.image-wrapper img {
+    opacity: 0 !important;
+    transition: opacity 0.3s ease-in-out !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+}
+
+.image-wrapper.loaded img {
+    opacity: 1 !important;
+}
+
+.image-wrapper.loaded {
+    min-height: auto !important;
+    background-color: transparent !important;
+}
+
+/* 2. [핵심 수정] 메인 뷰어 컨테이너 및 비교모드 스플릿 */
+#split-wrapper {
+    display: block;
+    width: 100%;
+}
+body.compare-mode {
+    overflow: hidden !important;
+}
+body.compare-mode #split-wrapper {
+    display: flex !important;
+    flex-direction: row !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    overflow: hidden !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    z-index: 10 !important;
+}
+body.compare-mode.minimap-pinned #split-wrapper {
+    width: calc(100vw - 100px) !important;
+}
+body.compare-mode #split-wrapper #viewer-container,
+body.compare-mode #split-wrapper #viewer-container-right,
+body.compare-mode.has-images #split-wrapper #viewer-container,
+body.compare-mode.has-images #split-wrapper #viewer-container-right {
+    flex: 1 !important;
+    height: 100% !important;
+    overflow-y: scroll !important;
+    overflow-x: auto !important;
+    position: relative !important;
+    background-color: var(--bg-color) !important; /* 다크모드 시 까만색(#000000)으로 덮이는 현상 방지 및 다크 차콜(#1a1a1a) 통일 */
+    box-sizing: border-box !important;
+    min-height: 100vh !important;
+    max-width: none !important; /* 비교모드 시 50% 분할 공간을 꽉 채우도록 제한 해제 */
+}
+body.compare-mode #viewer-container {
+    border-right: 2px solid var(--divider-color) !important;
+}
+
+body.compare-mode.view-mode-fit #viewer-container,
+body.compare-mode.view-mode-fit #viewer-container-right {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+}
+body.compare-mode .webtoon-page {
+    background-color: var(--viewer-bg) !important; /* 이미지 안쪽 영역 캔버스 배경 */
+    box-shadow: none !important; /* 그림자 완전 제거 */
+}
+body.compare-mode.view-mode-fit #viewer-container .webtoon-page,
+body.compare-mode.view-mode-fit #viewer-container-right .webtoon-page {
+    width: 100% !important;
+    max-width: var(--container-width) !important;
+    margin: 0 auto !important;
+}
+body.compare-mode.view-mode-fit .viewer-image {
+    width: 100% !important;
+    height: auto !important;
+}
+
+body.compare-mode.view-mode-original #viewer-container .webtoon-page,
+body.compare-mode.view-mode-original #viewer-container-right .webtoon-page {
+    width: fit-content !important;
+    max-width: none !important;
+}
+body.compare-mode.view-mode-original .viewer-image {
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+}
+
+/* 비교모드 수직 칼럼 래퍼 및 안내 메시지 레이아웃 (단일 모드와 100% 동일하게 위아래로 길게 이어진 캔버스 칼럼) */
+body.compare-mode #message-box,
+body.compare-mode #message-box-right,
+body.compare-mode .message-box-compare {
+    position: absolute !important;
+    top: 0 !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: 100% !important;
+    max-width: var(--container-width) !important;
+    min-height: 100vh !important;
+    background-color: var(--viewer-bg) !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 40px 20px !important;
+    border-radius: 0 !important;
+    border: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    color: var(--text-color) !important;
+}
+
+#viewer-container {
+    font-size: 0 !important;
+    line-height: 0 !important;
+    display: flex;
+    flex-direction: column;
+    
+    /* 테마별 배경 적용 (그림자 및 테두리 없이 깔끔하게 밀착) */
+    background-color: var(--viewer-bg) !important;
+    box-shadow: none !important;
+    border: none !important;
+    min-height: 100vh !important;
+    margin: 0 auto !important; /* 가로 맞춤 시 중앙 배치 */
+    position: relative !important; /* [추가] 정밀한 위치 계산을 위한 기준점 */
+    transition: background-color 0.3s ease !important;
+}
+
+/* 로딩 완료 후 배경 처리 */
+body.has-images #viewer-container {
+    background-color: var(--viewer-bg) !important;
+}
+
+/* 안내 메시지 스타일 (유지) */
+#message-box {
+    font-size: 16px !important; line-height: 1.5 !important; color: #888 !important;
+    position: absolute !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    width: calc(100% - 40px) !important;
+    max-width: 340px !important;
+    box-sizing: border-box !important;
+    text-align: center !important;
+}
+
+/* 3. 이미지 조각 스타일 (모드별 대응) */
+.viewer-image {
+    display: block !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    margin-bottom: 0 !important;
+    transform: none !important;
+    image-rendering: auto; 
+    background: transparent !important;
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+/* [가로 맞춤] 창 너비나 슬라이더에 맞춤 */
+body:not(.compare-mode).view-mode-fit #viewer-container {
+    width: 100% !important;
+    max-width: var(--container-width) !important;
+}
+body:not(.compare-mode).view-mode-fit .viewer-image {
+    width: 100% !important;
+    height: auto !important;
+}
+
+/* [원본 크기] 이미지 실제 픽셀 크기 고정 및 외곽/내부 배경 구분 */
+body:not(.compare-mode).view-mode-original #viewer-container {
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 100% !important;
+    align-items: center !important;
+    background-color: var(--bg-color) !important; /* 외곽 바탕은 슬레이트 그레이로 지정하여 명확한 구분 형성 */
+    border: none !important;
+}
+body:not(.compare-mode).view-mode-original .webtoon-page {
+    background-color: var(--viewer-bg) !important; /* 이미지가 있는 캔버스 칼럼 영역만 순백색 적용 */
+    width: fit-content !important;
+    max-width: none !important;
+    border: none !important;
+}
+body:not(.compare-mode).view-mode-original .viewer-image {
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    margin-bottom: 0 !important;
+    vertical-align: bottom !important;
+    transform: none !important;
+    image-rendering: auto !important;
+}
+
+/* 4. 페이지(파일) 단위 컨테이너 */
+.webtoon-page {
+    display: flex !important;
+    flex-direction: column !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    flex-shrink: 0 !important; /* 비교모드 Flex 컨테이너 내 찌부러짐 방지 */
+    line-height: 0 !important;
+    font-size: 0 !important;
+}
+
+.viewer-image, .seamless-canvas {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    margin-bottom: 0 !important;
+    vertical-align: bottom !important;
+    transform: none !important;
+    image-rendering: auto !important;
+}
+
+/* 원본 크기 모드에서 페이지 박스 크기 제한 해제 */
+body.view-mode-original .webtoon-page {
+    width: fit-content !important;
+    max-width: none !important;
+}
+
+/* (A) 간격 제거 켜짐: 파일 간 0px 완벽 밀착 (파란색 선 제거) */
+body.spacing-collapsed .webtoon-page {
+    margin-bottom: 0 !important;
+    border-bottom: none !important;
+}
+
+/* (B) 간격 제거 꺼짐: 파일 사이에 20px 띄우고 슬레이트 구분 바탕 및 포커스 디바이더 라인 표시 */
+body:not(.spacing-collapsed) .webtoon-page {
+    margin-bottom: 20px !important;
+    position: relative !important;
+}
+body:not(.spacing-collapsed) .webtoon-page:not(:last-child)::after {
+    content: '' !important;
+    position: absolute !important;
+    bottom: -12px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: 80px !important;
+    height: 3px !important;
+    background-color: #94a3b8 !important;
+    border-radius: 2px !important;
+    opacity: 0.7 !important;
+    pointer-events: none !important;
+}
+
+/* 5. 설정창 디자인 */
+#settings-panel {
+    background-color: var(--panel-bg) !important;
+    backdrop-filter: blur(16px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(180%) !important;
+    border: 1px solid var(--panel-border) !important;
+    box-shadow: 0 10px 30px var(--panel-shadow) !important;
+    border-radius: 12px !important;
+    padding: 16px 20px !important;
+    width: 282px !important;
+    box-sizing: border-box !important;
+    max-height: calc(100vh - 96px) !important;
+    overflow: hidden !important;
+    flex-direction: column !important;
+    color: var(--panel-text) !important;
+    position: fixed; top: 80px; left: 20px; z-index: 199; display: none;
+    transition: background-color 0.3s, color 0.3s, border-color 0.3s;
+}
+#settings-panel.show { display: flex !important; }
+.settings-scroll-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: calc(100vh - 164px) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+.settings-scroll-body::-webkit-scrollbar {
+    display: none !important;
+}
+.settings-scroll-body.scrolled {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
+    mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
+}
+.panel-header, .group-title {
+    color: var(--panel-group-label) !important;
+    font-size: 13px !important;
+    font-weight: bold !important;
+    margin-bottom: 6px !important;
+}
+.btn-row { display: flex; gap: 8px; margin-bottom: 10px; }
+.size-btn, .size-select-btn {
+    flex: 1; padding: 8px 0 !important; border-radius: 6px !important;
+    border: 1px solid var(--panel-border) !important; background: var(--btn-secondary-bg) !important; color: var(--btn-secondary-text) !important;
+    font-weight: bold !important; cursor: pointer; transition: 0.2s;
+}
+.size-btn:hover:not(.active), .size-select-btn:hover:not(.active) {
+    background: var(--btn-secondary-hover) !important;
+}
+.size-btn.active, .size-select-btn.active { background: #007aff !important; color: #fff !important; border-color: #007aff !important; }
+body.view-mode-original #width-slider-container {
+    display: none !important;
+}
+body.view-mode-original #width-value {
+    display: none !important;
+}
+body.view-mode-original .btn-group {
+    margin-bottom: 0 !important;
+    padding-bottom: 12px !important;
+    border-bottom: 1px solid var(--divider-color) !important;
+}
+input[type=range] {
+    width: 100% !important;
+    margin: 8px 0 0 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    box-sizing: border-box !important;
+    accent-color: #007aff !important;
+    cursor: pointer;
+}
+.slider-labels {
+    display: flex !important;
+    width: 100% !important;
+    margin-top: 6px !important;
+    font-size: 11px !important;
+    color: var(--panel-group-label) !important;
+    font-weight: bold !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+}
+.slider-labels span {
+    flex: 1 !important;
+}
+.slider-labels span:first-child {
+    text-align: left !important;
+}
+.slider-labels span:nth-child(2) {
+    text-align: center !important;
+}
+.slider-labels span:last-child {
+    text-align: right !important;
+}
+
+#settings-panel input[type="checkbox"] {
+    appearance: none; width: 40px; height: 22px; background: #555;
+    border-radius: 20px; position: relative; cursor: pointer; outline: none;
+    transition: background 0.3s; margin: 0 !important;
+    flex-shrink: 0;
+}
+#settings-panel input[type="checkbox"]::after {
+    content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+    background: white; border-radius: 50%; transition: transform 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+#settings-panel input[type="checkbox"]:checked { background: #007aff; }
+#settings-panel input[type="checkbox"]:checked::after { transform: translateX(18px); }
+#settings-panel label {
+    display: flex !important; justify-content: space-between !important;
+    align-items: center !important; margin: 0 !important; cursor: pointer;
+}
+#settings-panel label.toggle-row, #settings-panel .accordion-header.toggle-row {
+    display: flex !important; justify-content: space-between !important;
+    align-items: center !important;
+    height: 42px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-bottom: 1px solid var(--divider-color) !important;
+    box-sizing: border-box !important;
+}
+#settings-panel label.toggle-row:last-of-type,
+#settings-panel label.toggle-row[style*="border-bottom: none"],
+#settings-panel label.toggle-row[style*="border-bottom:none"] {
+    border-bottom: none !important;
+}
+#settings-panel #two-page-mode-row {
+    padding-left: 12px !important;
+}
+#settings-panel .toggle-text {
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    margin: 0 !important;
+}
+
+/* 6. 토스트 알림 메시지 스타일 */
+#toast-message {
+    position: fixed;
+    top: 45px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-50px);
+    background: rgba(30, 30, 30, 0.95);
+    color: #fff;
+    padding: 12px 24px;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: bold;
+    z-index: 10000;
+    opacity: 0;
+    pointer-events: none;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+    border: 1px solid #007aff; /* 포인트 컬러 적용 */
+    transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.4s;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+#toast-message.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+}
+
+/* 6-1. Alt+휠 자유 확대/축소 레이아웃 및 배율 HUD 팝업 */
+body:not(.compare-mode):not(.horizontal-mode):not(.two-page-mode).view-mode-fit.zoom-free #viewer-container {
+    width: var(--container-width) !important;
+    max-width: none !important;
+    min-width: 0 !important;
+}
+body.compare-mode.view-mode-fit.zoom-free #viewer-container,
+body.compare-mode.view-mode-fit.zoom-free #viewer-container-right {
+    align-items: flex-start !important;
+}
+body.compare-mode.view-mode-fit.zoom-free #viewer-container .webtoon-page,
+body.compare-mode.view-mode-fit.zoom-free #viewer-container-right .webtoon-page {
+    width: var(--container-width) !important;
+    max-width: none !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+}
+body.view-mode-original.zoom-original-scaled #viewer-container,
+body.view-mode-original.zoom-original-scaled #viewer-container-right {
+    align-items: flex-start !important;
+}
+body.view-mode-original.zoom-original-scaled #viewer-container .webtoon-page,
+body.view-mode-original.zoom-original-scaled #viewer-container-right .webtoon-page {
+    margin-left: auto !important;
+    margin-right: auto !important;
+}
+
+#zoom-hud-popup {
+    position: fixed;
+    top: auto;
+    bottom: 36px;
+    left: 50%;
+    transform: translateX(-50%) translateY(10px) scale(0.96);
+    background: rgba(24, 26, 32, 0.52);
+    color: #ffffff;
+    padding: 10px 20px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    z-index: 10001;
+    opacity: 0;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    user-select: none;
+}
+body.minimap-pinned #zoom-hud-popup {
+    left: calc(50% - 50px);
+}
+#zoom-hud-popup.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+}
+#zoom-hud-popup .zoom-hud-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+#zoom-hud-popup .zoom-hud-value {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+#zoom-hud-popup .zoom-hud-sub {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.82);
+    font-weight: 500;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+body.hand-panning,
+body.hand-panning * {
+    cursor: grabbing !important;
+    user-select: none !important;
+}
+
+/* 다각형 캡처: 선 위 호버 시 조절점 추가(+) 커서 및 미리보기 점 */
+body.poly-edge-hover,
+body.poly-edge-hover * {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='%23007aff' stroke='%23ffffff' stroke-width='2'/%3E%3Cpath d='M12 8v8M8 12h8' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, copy !important;
+}
+#poly-edge-preview {
+    position: fixed;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: rgba(0, 122, 255, 0.9);
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 9998;
+    display: none;
+}
+
+/* 7. 아이콘 공통 스타일 */
+.icon, .icon * {
+    width: 18px;
+    height: 18px;
+    stroke: currentColor !important;
+    stroke-width: 2 !important;
+    stroke-linecap: round !important;
+    stroke-linejoin: round !important;
+    fill: none !important;
+    vertical-align: middle;
+    flex-shrink: 0;
+    display: inline-block;
+    pointer-events: none;
+}
+.icon.spin {
+    animation: icon-spin 1s linear infinite;
+}
+@keyframes icon-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* 8. 영역 지정 캡처 시 레이아웃 제어 (우선순위를 보장하기 위해 가장 하단에 정의) */
+body.selecting:not(.minimap-pinned) {
+    padding-right: 0 !important;
+}
+body.selecting, body.selecting *:not(.viewer-image):not(.image-wrapper) {
+    transition: none !important;
+}
+body.selecting #nav-trigger {
+    display: none !important;
+}
+body.selecting:not(.minimap-pinned) #nav-sidebar {
+    transform: translateX(100%) !important;
+    pointer-events: none !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).selecting:not(.minimap-pinned) {
+    padding-bottom: 0 !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).selecting:not(.minimap-pinned) #nav-sidebar {
+    transform: translateY(100%) !important;
+    pointer-events: none !important;
+}
+body.selecting.minimap-pinned #nav-sidebar {
+    pointer-events: none !important; /* 캡처 드래그 중 오동작 방지 */
+}
+/* 영역 지정 캡처 시 레이아웃 축소 처리 */
+/* 1) 일반 단일 세로 모드: 컨테이너와 배경이 이미지와 함께 60px 축소 (가로/두쪽 보기는 뷰포트 스냅 유지를 위해 제외) */
+body:not(.compare-mode):not(.horizontal-mode):not(.two-page-mode).selecting #viewer-container {
+    max-width: calc(var(--container-width) - 60px) !important;
+    width: calc(100% - 60px) !important;
+}
+
+/* 9. 가로 계열 보기 모드(가로 보기 / 두쪽 보기) 하단 미니맵 배치 */
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #nav-trigger {
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 35px !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #nav-sidebar {
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 100px !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding: 8px 12px !important;
+    border-left: none !important;
+    border-top: 1px solid var(--sidebar-border) !important;
+    transform: translateY(100%);
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #nav-trigger:hover ~ #nav-sidebar,
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #nav-sidebar:hover {
+    transform: translateY(0) !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned {
+    padding-right: 0 !important;
+    padding-bottom: 0 !important;
+    overflow: hidden !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned #nav-sidebar {
+    transform: translateY(0) !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned.has-images #viewer-container {
+    height: calc(100vh - 100px) !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) #btn-pin-minimap {
+    left: 0 !important;
+    top: auto !important;
+    align-self: center !important;
+    margin-bottom: 0 !important;
+    margin-right: 8px !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) .nav-thumb-item {
+    height: 80px !important;
+    width: auto !important;
+    margin-bottom: 0 !important;
+    margin-right: 6px !important;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode) .nav-thumb-item img {
+    height: 100% !important;
+    width: auto !important;
+    object-fit: contain !important;
+}
+
+/* 2) 비교 모드: 50/50 분할 레이아웃 유지를 위해 좌/우 각 컨테이너 내부 이미지 표시 영역(.webtoon-page)과 캔버스 배경이 함께 60px 축소 */
+body.compare-mode.selecting #viewer-container .webtoon-page,
+body.compare-mode.selecting #viewer-container-right .webtoon-page {
+    max-width: calc(var(--container-width) - 60px) !important;
+    width: calc(100% - 60px) !important;
+    margin: 0 auto !important;
+}
+
+body.selecting #viewer-container,
+body.selecting-transition #viewer-container,
+body.selecting #viewer-container-right,
+body.selecting-transition #viewer-container-right,
+body.selecting .webtoon-page,
+body.selecting-transition .webtoon-page,
+body.selecting .viewer-image,
+body.selecting-transition .viewer-image,
+body.selecting .image-wrapper,
+body.selecting-transition .image-wrapper {
+    transition: width 0.15s ease-in-out, max-width 0.15s ease-in-out, min-height 0.15s ease-in-out, height 0.15s ease-in-out !important;
+}
+
+/* 커스텀 컨텍스트 메뉴 스타일 */
+.custom-context-menu {
+    position: fixed !important;
+    background: var(--context-bg) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border: 1px solid var(--context-border) !important;
+    border-radius: 8px !important;
+    padding: 6px 0 !important;
+    width: 190px !important;
+    box-shadow: 0 10px 25px var(--panel-shadow) !important;
+    z-index: 99999 !important;
+    color: var(--context-text) !important;
+    font-family: 'Pretendard', sans-serif !important;
+    font-size: 13px !important;
+    user-select: none !important;
+    transition: background 0.3s, color 0.3s, border-color 0.3s;
+}
+.context-item {
+    display: flex !important;
+    align-items: center !important;
+    padding: 8px 12px !important;
+    cursor: pointer !important;
+    transition: background 0.15s, color 0.15s !important;
+}
+.context-item:hover {
+    background: var(--context-hover-bg) !important;
+    color: var(--context-hover-text) !important;
+}
+.context-item.disabled {
+    opacity: 0.3 !important;
+    cursor: not-allowed !important;
+    pointer-events: none !important;
+}
+.context-item .icon {
+    width: 16px !important;
+    height: 16px !important;
+    margin-right: 8px !important;
+    fill: currentColor !important;
+}
+.context-item .ctx-shortcut {
+    margin-left: auto !important;
+    font-size: 11px !important;
+    color: var(--panel-group-label);
+}
+.context-item:hover .ctx-shortcut {
+    color: rgba(255, 255, 255, 0.8) !important;
+}
+.context-divider {
+    height: 1px !important;
+    background: var(--divider-color) !important;
+    margin: 4px 0 !important;
+}
+
+/* 서브메뉴 스타일 */
+.context-item.has-submenu {
+    position: relative !important;
+}
+.context-submenu {
+    position: absolute !important;
+    top: -6px !important;
+    left: 98% !important;
+    background: var(--context-bg) !important;
+    backdrop-filter: blur(16px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(180%) !important;
+    border: 1px solid var(--context-border) !important;
+    border-radius: 8px !important;
+    padding: 6px 0 !important;
+    width: 140px !important;
+    box-shadow: 0 10px 25px var(--panel-shadow) !important;
+    display: none !important;
+    z-index: 100000 !important;
+    color: var(--context-text) !important;
+    transition: background 0.3s, color 0.3s, border-color 0.3s !important;
+}
+.context-item.has-submenu:hover .context-submenu {
+    display: block !important;
+}
+.context-item .ctx-arrow {
+    margin-left: auto !important;
+    font-size: 9px !important;
+    color: var(--panel-group-label) !important;
+}
+.context-item:hover .ctx-arrow {
+    color: var(--context-hover-text) !important;
+}
