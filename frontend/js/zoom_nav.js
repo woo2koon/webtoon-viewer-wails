@@ -10,6 +10,7 @@ function calculateRealTimeAnchor() {
 
     const viewportMid = window.innerHeight / 2;
     for (let i = 0; i < pages.length; i++) {
+        if (pages[i].style.display === 'none') continue;
         const rect = pages[i].getBoundingClientRect();
         if (rect.top <= viewportMid && rect.bottom >= viewportMid) {
             const ratio = rect.height > 0 ? (viewportMid - rect.top) / rect.height : 0.5;
@@ -20,6 +21,7 @@ function calculateRealTimeAnchor() {
     let closestIndex = 0;
     let minDistance = Infinity;
     for (let i = 0; i < pages.length; i++) {
+        if (pages[i].style.display === 'none') continue;
         const rect = pages[i].getBoundingClientRect();
         const pageMid = rect.top + rect.height / 2;
         const dist = Math.abs(pageMid - viewportMid);
@@ -708,12 +710,14 @@ function scrollToPageIndex(pageIdx) {
 
     if (isTwoPageMode && !isCompareMode && container.clientWidth > 0) {
         const spreads = computeTwoPageSpreads(pages.length);
-        const sIdx = spreads.findIndex(pair => pair.includes(targetIdx));
-        container.scrollLeft = Math.max(0, sIdx) * container.clientWidth;
+        const sIdx = Math.max(0, spreads.findIndex(pair => pair.includes(targetIdx)));
+        container.scrollLeft = sIdx * container.clientWidth;
+        setHorizAnchorIdx(sIdx);
         return;
     }
     if (isHorizontalMode && !isCompareMode && container.clientWidth > 0) {
         container.scrollLeft = targetIdx * container.clientWidth;
+        setHorizAnchorIdx(targetIdx);
         return;
     }
     const page = pages[targetIdx];
@@ -735,6 +739,9 @@ function scrollToPageIndex(pageIdx) {
         const pageTop = page.getBoundingClientRect().top + scrollY;
         window.scrollTo(0, Math.max(0, pageTop));
     }
+    _vertAnchor = getGlobalScrollAnchor();
+    _lastViewportW = window.innerWidth;
+    _lastViewportH = window.innerHeight;
 }
 
 let _lastEdgeToastAt = 0;
@@ -885,35 +892,138 @@ window.addEventListener('auxclick', (e) => {
 window.addEventListener('blur', stopHandPanning);
 
 let _resizeTimer = null;
-let _lastHorizClientWidth = container ? container.clientWidth : 0;
+let _horizAnchorIdx = 0;
+let _horizLastWidth = 0;
+let _horizResizing = false;
+let _horizResizeLockedIdx = null;
+let _vertAnchor = null;
+let _vertAnchorRaf = 0;
+let _lastViewportW = window.innerWidth;
+let _lastViewportH = window.innerHeight;
+let _vertResizing = false;
+let _vertResizeLockedAnchor = null;
+
+function resetVertAnchor() {
+    _vertAnchor = null;
+    _lastViewportW = window.innerWidth;
+    _lastViewportH = window.innerHeight;
+}
+
+function scheduleVertAnchorSync() {
+    if (_vertResizing || isHorizPagingActive() || !body.classList.contains('has-images')) return;
+    if (window.innerWidth !== _lastViewportW || window.innerHeight !== _lastViewportH) return;
+    if (_vertAnchorRaf) return;
+    _vertAnchorRaf = requestAnimationFrame(() => {
+        _vertAnchorRaf = 0;
+        if (_vertResizing || isHorizPagingActive() || !body.classList.contains('has-images')) return;
+        if (window.innerWidth !== _lastViewportW || window.innerHeight !== _lastViewportH) return;
+        _vertAnchor = getGlobalScrollAnchor();
+    });
+}
+
+window.addEventListener('scroll', scheduleVertAnchorSync, { passive: true });
+
+function isHorizPagingActive() {
+    return (isHorizontalMode || isTwoPageMode) && !isCompareMode && body.classList.contains('has-images') && container && container.clientWidth > 0;
+}
+
+function getHorizMaxSnapIdx() {
+    if (!container) return 0;
+    const pages = container.querySelectorAll('.webtoon-page');
+    if (pages.length === 0) return 0;
+    if (isTwoPageMode) {
+        return Math.max(0, computeTwoPageSpreads(pages.length).length - 1);
+    }
+    return Math.max(0, pages.length - 1);
+}
+
+function setHorizAnchorIdx(snapIdx) {
+    _horizAnchorIdx = Math.max(0, Math.min(getHorizMaxSnapIdx(), snapIdx || 0));
+    if (container && container.clientWidth > 0) {
+        _horizLastWidth = container.clientWidth;
+    }
+}
+
+function syncHorizAnchorFromScroll() {
+    if (_horizResizing || !isHorizPagingActive()) return;
+    const w = container.clientWidth;
+    // Ignore scroll events triggered by a width change before the resize handler locks the page
+    if (_horizLastWidth > 0 && _horizLastWidth !== w) return;
+    _horizLastWidth = w;
+    _horizAnchorIdx = Math.max(0, Math.min(getHorizMaxSnapIdx(), Math.round(container.scrollLeft / w)));
+}
+
 window.addEventListener('resize', () => {
-    const isHorizOrTwo = (isHorizontalMode || isTwoPageMode) && !isCompareMode && body.classList.contains('has-images');
-    if (isHorizOrTwo && container && container.clientWidth > 0) {
-        const prevW = _lastHorizClientWidth > 0 ? _lastHorizClientWidth : container.clientWidth;
-        const pageOrSpreadIdx = Math.max(0, Math.round(container.scrollLeft / prevW));
-        _lastHorizClientWidth = container.clientWidth;
-        container.scrollLeft = pageOrSpreadIdx * container.clientWidth;
-        if (!body.classList.contains('view-mode-original')) {
+    if (isHorizPagingActive()) {
+        if (!_horizResizing) {
+            _horizResizing = true;
+            if (_horizLastWidth === 0) {
+                _horizAnchorIdx = Math.round(container.scrollLeft / container.clientWidth);
+            }
+            _horizResizeLockedIdx = Math.max(0, Math.min(getHorizMaxSnapIdx(), _horizAnchorIdx));
+            container.style.scrollSnapType = 'none';
+        }
+        const curW = container.clientWidth;
+        _horizLastWidth = curW;
+        container.scrollLeft = _horizResizeLockedIdx * curW;
+        if (!body.classList.contains('view-mode-original') && currentFitZoomPercent !== 100) {
             syncFitZoomState(currentFitZoomPercent, true);
             syncTwoPagePanState();
         }
+
+        clearTimeout(_resizeTimer);
+        _resizeTimer = setTimeout(() => {
+            if (isHorizPagingActive() && _horizResizeLockedIdx !== null) {
+                const settledW = container.clientWidth;
+                _horizLastWidth = settledW;
+                _horizAnchorIdx = _horizResizeLockedIdx;
+                container.scrollLeft = _horizResizeLockedIdx * settledW;
+                if (!body.classList.contains('view-mode-original')) {
+                    syncFitZoomState(currentFitZoomPercent, false);
+                    syncTwoPagePanState();
+                }
+                if (typeof queueMinimapUpdate === 'function') queueMinimapUpdate();
+            }
+            if (container) container.style.scrollSnapType = '';
+            requestAnimationFrame(() => {
+                _horizResizing = false;
+                _horizResizeLockedIdx = null;
+            });
+        }, 120);
+        return;
     }
-    const savedAnchor = getGlobalScrollAnchor();
-    body.offsetHeight;
-    restoreGlobalScrollAnchor(savedAnchor);
+
+    if (!body.classList.contains('has-images')) {
+        _lastViewportW = window.innerWidth;
+        _lastViewportH = window.innerHeight;
+        return;
+    }
+
+    const expectedMode = isCompareMode ? 'compare' : 'single';
+    if (!_vertResizing) {
+        _vertResizing = true;
+        _vertResizeLockedAnchor = (_vertAnchor && _vertAnchor.mode === expectedMode)
+            ? _vertAnchor
+            : getGlobalScrollAnchor();
+    }
+    _lastViewportW = window.innerWidth;
+    _lastViewportH = window.innerHeight;
+    restoreGlobalScrollAnchor(_vertResizeLockedAnchor);
 
     clearTimeout(_resizeTimer);
     _resizeTimer = setTimeout(() => {
-        if (isHorizOrTwo && container && container.clientWidth > 0) {
-            _lastHorizClientWidth = container.clientWidth;
-            if (!body.classList.contains('view-mode-original')) {
-                syncFitZoomState(currentFitZoomPercent, false);
-                syncTwoPagePanState();
-            }
+        if (_vertResizeLockedAnchor && !isHorizPagingActive() && body.classList.contains('has-images')) {
+            _lastViewportW = window.innerWidth;
+            _lastViewportH = window.innerHeight;
+            restoreGlobalScrollAnchor(_vertResizeLockedAnchor);
+            _vertAnchor = _vertResizeLockedAnchor;
+            if (typeof queueMinimapUpdate === 'function') queueMinimapUpdate();
         }
-        const afterAnchor = getGlobalScrollAnchor();
-        restoreGlobalScrollAnchor(afterAnchor);
-    }, 100);
+        requestAnimationFrame(() => {
+            _vertResizing = false;
+            _vertResizeLockedAnchor = null;
+        });
+    }, 120);
 });
 
 // ============================================================
@@ -1210,6 +1320,9 @@ if (container) {
         if (isCompareMode) {
             syncScroll(container, containerRight);
             queueMinimapUpdate();
+            scheduleVertAnchorSync();
+        } else {
+            syncHorizAnchorFromScroll();
         }
     });
 }
@@ -1219,6 +1332,7 @@ if (containerRight) {
         if (isCompareMode) {
             syncScroll(containerRight, container);
             queueMinimapUpdate();
+            scheduleVertAnchorSync();
         }
     });
 }
@@ -1234,6 +1348,7 @@ function setCompareMode(enabled) {
     }
 
     isCompareMode = enabled;
+    resetVertAnchor();
     body.classList.toggle('compare-mode', isCompareMode);
 
     if (containerRight) {

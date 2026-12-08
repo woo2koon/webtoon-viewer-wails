@@ -118,8 +118,10 @@ function bindThumbItemClick(thumbItem, wrapper, img, index) {
         } else if (isTwoPageMode) {
             const sIdx = parseInt(wrapper.dataset.spreadIndex || '0', 10) || 0;
             container.scrollTo({ left: sIdx * container.clientWidth, behavior: 'auto' });
+            if (typeof setHorizAnchorIdx === 'function') setHorizAnchorIdx(sIdx);
         } else if (isHorizontalMode) {
             container.scrollTo({ left: index * container.clientWidth, behavior: 'auto' });
+            if (typeof setHorizAnchorIdx === 'function') setHorizAnchorIdx(index);
         } else {
             window.scrollTo({ top: targetScrollY, behavior: 'auto' });
         }
@@ -182,6 +184,8 @@ async function renderNativeFiles(fileObjects, folderPath, side = 'left') {
             if (container) container.scrollTop = 0;
         } else {
             if (container) container.scrollLeft = 0;
+            if (typeof setHorizAnchorIdx === 'function') setHorizAnchorIdx(0);
+            if (typeof resetVertAnchor === 'function') resetVertAnchor();
             window.scrollTo(0, 0);
         }
     }
@@ -345,6 +349,7 @@ async function renderNativeFiles(fileObjects, folderPath, side = 'left') {
         applyTwoPageSpreadLayout();
         if ((isHorizontalMode || isTwoPageMode) && !isCompareMode && container) {
             container.scrollLeft = 0;
+            if (typeof setHorizAnchorIdx === 'function') setHorizAnchorIdx(0);
         }
         setupScrollObserver();
         checkResumeHistory(currentFileKey);
@@ -451,6 +456,8 @@ async function processImagesInBatches(imageBlobs, side = 'left') {
             if (container) container.scrollTop = 0;
         } else {
             if (container) container.scrollLeft = 0;
+            if (typeof setHorizAnchorIdx === 'function') setHorizAnchorIdx(0);
+            if (typeof resetVertAnchor === 'function') resetVertAnchor();
             window.scrollTo(0, 0);
         }
     }

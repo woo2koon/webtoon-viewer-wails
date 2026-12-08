@@ -426,9 +426,19 @@ function createImageVirtualizer(vContainer, navSidebarEl, items, loadGenKey, myL
         });
     }
 
+    let resizePumpTimer = null;
+    function onResize() {
+        if (destroyed) return;
+        clearTimeout(resizePumpTimer);
+        resizePumpTimer = setTimeout(() => {
+            resizePumpTimer = null;
+            if (!destroyed) schedulePump();
+        }, 140);
+    }
+
     window.addEventListener('scroll', onScroll, { passive: true });
     if (vContainer) vContainer.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
 
     const api = {
         pump: schedulePump,
@@ -436,9 +446,10 @@ function createImageVirtualizer(vContainer, navSidebarEl, items, loadGenKey, myL
         destroy: () => {
             destroyed = true;
             if (rafId) cancelAnimationFrame(rafId);
+            if (resizePumpTimer) clearTimeout(resizePumpTimer);
             window.removeEventListener('scroll', onScroll);
             if (vContainer) vContainer.removeEventListener('scroll', onScroll);
-            window.removeEventListener('resize', onScroll);
+            window.removeEventListener('resize', onResize);
             if (thumbObserver) thumbObserver.disconnect();
             loadedMap.clear();
         }
