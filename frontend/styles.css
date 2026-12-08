@@ -11,6 +11,13 @@
 }
 @font-face {
     font-family: 'Pretendard';
+    font-weight: 500;
+    font-style: normal;
+    font-display: block;
+    src: url('fonts/Pretendard-Medium.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'Pretendard';
     font-weight: 700;
     font-style: normal;
     font-display: block;
@@ -95,7 +102,13 @@ body {
     font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Malgun Gothic", sans-serif;
     min-height: 100vh;
     overflow: visible;
+    user-select: none;
+    -webkit-user-select: none;
     transition: background-color 0.3s ease, color 0.3s ease;
+}
+input, textarea, [contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
 }
 button, input, select, textarea {
     font-family: inherit;
@@ -2081,6 +2094,13 @@ input[type=range] {
     font-weight: 500 !important;
     line-height: 1 !important;
     margin: 0 !important;
+}
+#settings-panel .accordion-header .toggle-text {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+}
+#settings-panel .accordion-content {
+    padding-left: 8px !important;
 }
 
 /* 6. 토스트 알림 메시지 스타일 */

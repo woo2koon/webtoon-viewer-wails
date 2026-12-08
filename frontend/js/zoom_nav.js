@@ -228,7 +228,10 @@ function applyHorizontalFitZoomToImage(img, cachedAvailW, cachedAvailH) {
         }
         if (availW > 0 && availH > 0) {
             const fitRatio = Math.min(availW / nw, availH / nh);
-            const targetWidth = Math.max(1, Math.round(nw * fitRatio * (currentFitZoomPercent / 100)));
+            let targetWidth = Math.max(1, Math.round(nw * fitRatio * (currentFitZoomPercent / 100)));
+            if (!body.classList.contains('zoom-free')) {
+                targetWidth = Math.min(targetWidth, Math.max(1, Math.floor(availW)));
+            }
             img.style.setProperty('width', `${targetWidth}px`, 'important');
             return;
         }
@@ -882,13 +885,32 @@ window.addEventListener('auxclick', (e) => {
 window.addEventListener('blur', stopHandPanning);
 
 let _resizeTimer = null;
+let _lastHorizClientWidth = container ? container.clientWidth : 0;
 window.addEventListener('resize', () => {
+    const isHorizOrTwo = (isHorizontalMode || isTwoPageMode) && !isCompareMode && body.classList.contains('has-images');
+    if (isHorizOrTwo && container && container.clientWidth > 0) {
+        const prevW = _lastHorizClientWidth > 0 ? _lastHorizClientWidth : container.clientWidth;
+        const pageOrSpreadIdx = Math.max(0, Math.round(container.scrollLeft / prevW));
+        _lastHorizClientWidth = container.clientWidth;
+        container.scrollLeft = pageOrSpreadIdx * container.clientWidth;
+        if (!body.classList.contains('view-mode-original')) {
+            syncFitZoomState(currentFitZoomPercent, true);
+            syncTwoPagePanState();
+        }
+    }
     const savedAnchor = getGlobalScrollAnchor();
     body.offsetHeight;
     restoreGlobalScrollAnchor(savedAnchor);
 
     clearTimeout(_resizeTimer);
     _resizeTimer = setTimeout(() => {
+        if (isHorizOrTwo && container && container.clientWidth > 0) {
+            _lastHorizClientWidth = container.clientWidth;
+            if (!body.classList.contains('view-mode-original')) {
+                syncFitZoomState(currentFitZoomPercent, false);
+                syncTwoPagePanState();
+            }
+        }
         const afterAnchor = getGlobalScrollAnchor();
         restoreGlobalScrollAnchor(afterAnchor);
     }, 100);
