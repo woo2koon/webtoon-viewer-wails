@@ -2,7 +2,7 @@
 ; Webtoon Viewer Pro (Wails Single Binary)
 
 #define MyAppName "Webtoon Viewer Pro"
-#define MyAppVersion "3.3.33"
+#define MyAppVersion "3.3.34"
 #define MyAppPublisher "PAK JINWOO"
 #define MyAppExeName "WebtoonViewerPro.exe"
 

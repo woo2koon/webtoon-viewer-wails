@@ -903,112 +903,108 @@ body.selecting, body.poly-selecting { cursor: crosshair; }
     to { opacity: 1; transform: translateY(0); }
 }
 
-/* BetterDisplay 스타일 macOS 네이티브 인플레이스 업데이트 창 */
+/* 좌측 하단 플로팅 업데이트 알림 카드 */
 #update-modal-backdrop {
-    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
-    background: rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    position: fixed;
+    left: 20px;
+    bottom: 20px;
+    top: auto;
+    right: auto;
+    width: auto;
+    height: auto;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: none;
     z-index: 100005;
     display: none;
-    align-items: center; justify-content: center;
-    opacity: 0; transition: opacity 0.2s ease;
+    align-items: flex-end;
+    justify-content: flex-start;
+    opacity: 0;
+    transition: opacity 0.2s ease, bottom 0.2s ease;
+}
+body:not(.compare-mode):is(.horizontal-mode, .two-page-mode).minimap-pinned #update-modal-backdrop {
+    bottom: 116px;
 }
 #update-modal-backdrop.show {
-    display: flex; opacity: 1;
+    display: flex;
+    opacity: 1;
 }
 
-.mac-update-window {
-    background: #ffffff;
+.update-card {
+    pointer-events: auto;
+    position: relative;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(18px) saturate(180%);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
     color: #1f2937;
-    width: 440px;
-    max-width: 92vw;
+    width: 344px;
+    max-width: calc(100vw - 40px);
+    padding: 16px 16px 14px 16px;
+    box-sizing: border-box;
     border-radius: 14px;
-    box-shadow: 0 20px 48px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.08);
-    overflow: hidden;
+    border: 1px solid rgba(15, 23, 42, 0.09);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
     display: flex;
     flex-direction: column;
-    transform: scale(0.96);
-    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif;
+    gap: 12px;
+    transform: translateY(14px);
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     user-select: none;
 }
-#update-modal-backdrop.show .mac-update-window {
-    transform: scale(1);
+#update-modal-backdrop.show .update-card {
+    transform: translateY(0);
 }
 
-body.dark-mode .mac-update-window {
-    background: #252528;
+body.dark-mode .update-card {
+    background: rgba(32, 33, 38, 0.92);
     color: #f3f4f6;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.1);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
 }
 
-.mac-window-header {
-    height: 38px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 14px;
-    border-bottom: 1px solid rgba(0,0,0,0.06);
-    background: rgba(246, 246, 248, 0.95);
-}
-body.dark-mode .mac-window-header {
-    background: rgba(44, 44, 48, 0.95);
-    border-bottom: 1px solid rgba(255,255,255,0.06);
-}
-
-.mac-traffic-lights {
-    display: flex;
-    gap: 7px;
-    align-items: center;
-    width: 52px;
-}
-.traffic-light {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    display: inline-block;
-}
-.traffic-light.close {
-    background: #ff5f56;
-    border: 1px solid #e0443e;
+.update-close-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #9ca3af;
+    font-size: 18px;
+    line-height: 1;
     cursor: pointer;
-}
-.traffic-light.min {
-    background: #ffbd2e;
-    border: 1px solid #dea123;
-}
-.traffic-light.max {
-    background: #27c93f;
-    border: 1px solid #1aab29;
-}
-
-.mac-window-title {
-    color: #374151;
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-}
-body.dark-mode .mac-window-title {
-    color: #d1d5db;
-}
-
-.mac-window-body {
-    padding: 22px 22px 20px 22px;
     display: flex;
-    gap: 18px;
-    align-items: flex-start;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.update-close-btn:hover {
+    background: rgba(0, 0, 0, 0.06);
+    color: #374151;
+}
+body.dark-mode .update-close-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #f3f4f6;
 }
 
-.update-icon-col {
-    flex-shrink: 0;
+.update-card-main {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding-right: 18px;
 }
 
 .update-app-icon {
-    width: 62px;
-    height: 62px;
-    border-radius: 14px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
     object-fit: contain;
     background: #fff;
 }
@@ -1021,35 +1017,34 @@ body.dark-mode .mac-window-title {
 }
 
 .update-state-title {
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 700;
     color: #111827;
-    margin-bottom: 4px;
-    line-height: 1.25;
+    margin-bottom: 3px;
+    line-height: 1.3;
 }
 body.dark-mode .update-state-title {
     color: #f9fafb;
 }
 
 .update-state-subtitle {
-    font-size: 12.5px;
+    font-size: 12px;
     color: #6b7280;
-    line-height: 1.4;
-    margin-bottom: 12px;
+    line-height: 1.45;
+    word-break: keep-all;
 }
 body.dark-mode .update-state-subtitle {
     color: #9ca3af;
 }
 
 .update-progress-wrap {
-    margin-bottom: 16px;
     width: 100%;
 }
 
 .update-progress-track {
-    height: 8px;
+    height: 6px;
     background: rgba(0, 0, 0, 0.08);
-    border-radius: 4px;
+    border-radius: 999px;
     overflow: hidden;
     position: relative;
 }
@@ -1059,62 +1054,60 @@ body.dark-mode .update-progress-track {
 
 .update-progress-bar {
     height: 100%;
-    background: #007aff;
-    border-radius: 4px;
+    background: var(--accent-color);
+    border-radius: 999px;
     transition: width 0.15s ease-out;
     width: 0%;
 }
 
 .update-actions {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     justify-content: flex-end;
     align-items: center;
 }
 
-.mac-pill-btn {
-    border-radius: 18px;
-    padding: 6px 18px;
-    font-size: 13px;
+.update-btn {
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 12.5px;
     font-weight: 600;
     border: none;
     cursor: pointer;
     outline: none;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, filter 0.15s ease, transform 0.1s ease;
     display: inline-flex;
     align-items: center;
     justify-content: center;
 }
 
-.mac-pill-btn.primary {
-    background: #007aff;
+.update-btn.primary {
+    background: var(--accent-color);
     color: #ffffff;
-    box-shadow: 0 1px 3px rgba(0, 122, 255, 0.3);
 }
-.mac-pill-btn.primary:hover:not(:disabled) {
-    background: #0066d6;
+.update-btn.primary:hover:not(:disabled) {
+    filter: brightness(1.08);
 }
-.mac-pill-btn.primary:active:not(:disabled) {
-    background: #0052b3;
+.update-btn.primary:active:not(:disabled) {
     transform: scale(0.98);
 }
-.mac-pill-btn.primary:disabled {
+.update-btn.primary:disabled {
     opacity: 0.6;
     cursor: default;
 }
 
-.mac-pill-btn.secondary {
-    background: rgba(0, 0, 0, 0.06);
+.update-btn.secondary {
+    background: rgba(15, 23, 42, 0.07);
     color: #4b5563;
 }
-body.dark-mode .mac-pill-btn.secondary {
+body.dark-mode .update-btn.secondary {
     background: rgba(255, 255, 255, 0.1);
-    color: #e5e7eb;
+    color: #d1d5db;
 }
-.mac-pill-btn.secondary:hover {
-    background: rgba(0, 0, 0, 0.1);
+.update-btn.secondary:hover {
+    background: rgba(15, 23, 42, 0.12);
 }
-body.dark-mode .mac-pill-btn.secondary:hover {
+body.dark-mode .update-btn.secondary:hover {
     background: rgba(255, 255, 255, 0.16);
 }
 

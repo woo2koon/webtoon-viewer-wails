@@ -41,7 +41,7 @@
                     <div class="info-app-text">
                         <h2 class="info-app-title">Webtoon Viewer Pro</h2>
                         <p class="info-app-subtitle">스마트 웹툰 & 이미지 뷰어</p>
-                        <p class="info-app-version">Version 3.3.33</p>
+                        <p class="info-app-version">Version 3.3.34</p>
                         <p id="info-app-tech" class="info-app-tech">Go + Wails + WebView2 / WebKit + Canvas</p>
                     </div>
                 </div>
@@ -174,37 +174,27 @@
         </div>
     </div>
 
-    <!-- BetterDisplay 스타일 macOS 네이티브 인플레이스 업데이트 모달 -->
+    <!-- 좌측 하단 플로팅 업데이트 알림 카드 -->
     <div id="update-modal-backdrop">
-        <div class="mac-update-window">
-            <div class="mac-window-header">
-                <div class="mac-traffic-lights">
-                    <span class="traffic-light close" id="btn-update-window-close"></span>
-                    <span class="traffic-light min"></span>
-                    <span class="traffic-light max"></span>
-                </div>
-                <div class="mac-window-title" id="update-window-title">Webtoon Viewer Pro 업데이트 중</div>
-                <div style="width: 52px;"></div>
-            </div>
-            <div class="mac-window-body">
-                <div class="update-icon-col">
-                    <img src="logo.png" alt="App Icon" class="update-app-icon" />
-                </div>
+        <div class="update-card">
+            <button type="button" class="update-close-btn" id="btn-update-window-close" title="닫기" aria-label="닫기">&times;</button>
+            <div class="update-card-main">
+                <img src="logo.png" alt="App Icon" class="update-app-icon" />
                 <div class="update-info-col">
                     <div class="update-state-title" id="update-state-title">새 버전 발견</div>
                     <div class="update-state-subtitle" id="update-state-subtitle">버전 정보를 확인하는 중입니다...</div>
-                    
-                    <div class="update-progress-wrap" id="update-progress-wrap" style="display: none;">
-                        <div class="update-progress-track">
-                            <div class="update-progress-bar" id="update-progress-bar" style="width: 0%;"></div>
-                        </div>
-                    </div>
-
-                    <div class="update-actions">
-                        <button id="btn-update-cancel" class="mac-pill-btn secondary">나중에</button>
-                        <button id="btn-update-primary" class="mac-pill-btn primary">지금 업데이트</button>
-                    </div>
                 </div>
+            </div>
+
+            <div class="update-progress-wrap" id="update-progress-wrap" style="display: none;">
+                <div class="update-progress-track">
+                    <div class="update-progress-bar" id="update-progress-bar" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <div class="update-actions">
+                <button id="btn-update-cancel" class="update-btn secondary">나중에</button>
+                <button id="btn-update-primary" class="update-btn primary">지금 업데이트</button>
             </div>
         </div>
     </div>
