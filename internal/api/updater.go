@@ -23,7 +23,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const releasesURL = "https://api.github.com/repos/woo2koon/webtoon-viewer/releases"
+const releasesURL = "https://api.github.com/repos/woo2koon/webtoon-viewer-wails/releases"
 
 var (
 	releaseChecksumsMu sync.Mutex
