@@ -84,6 +84,9 @@ async function loadSettings() {
     isMinimapEnabled = app.minimapEnabled !== false;
     isMinimapPinned = app.minimapPinned === true;
     isMinimapPageScrollEnabled = app.minimapPageScroll !== false;
+    if (typeof applyMinimapSize === 'function') {
+        applyMinimapSize(app.minimapSize || MINIMAP_DEFAULT_SIZE, false);
+    }
     body.classList.toggle('minimap-pinned', isMinimapPinned);
 
     const minimapToggle = document.getElementById('toggle-minimap');
@@ -186,7 +189,7 @@ function syncSettingsScrollHeight() {
     const hasBottomPinnedMinimap = !isCompareMode &&
         (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) &&
         body.classList.contains('minimap-pinned');
-    const bottomReserve = hasBottomPinnedMinimap ? 100 : 0;
+    const bottomReserve = hasBottomPinnedMinimap ? minimapSize : 0;
     const maxBodyH = Math.max(140, window.innerHeight - bottomReserve - panelTop - 16 - 32 - titleH);
     settingsScrollBody.style.setProperty('max-height', `${maxBodyH}px`, 'important');
 }

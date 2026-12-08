@@ -194,7 +194,7 @@ function showZoomHud(percent, modeLabel) {
         (body.classList.contains('horizontal-mode') || body.classList.contains('two-page-mode')) &&
         body.classList.contains('minimap-pinned');
     if (hasBottomPinnedMinimap) {
-        hud.style.bottom = '116px';
+        hud.style.bottom = `${minimapSize + 16}px`;
     } else {
         const hScrollbar = Math.max(0, window.innerHeight - document.documentElement.clientHeight);
         hud.style.bottom = `${Math.max(12, 36 - hScrollbar)}px`;

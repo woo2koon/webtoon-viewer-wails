@@ -66,6 +66,10 @@ const btnResumeYes = document.getElementById('btn-resume-yes');
 const btnResumeNo = document.getElementById('btn-resume-no');
 
 // 미니맵 상태
+const MINIMAP_MIN_SIZE = 70;
+const MINIMAP_MAX_SIZE = 200;
+const MINIMAP_DEFAULT_SIZE = 100;
+let minimapSize = MINIMAP_DEFAULT_SIZE;
 let isMinimapEnabled = true;
 let isMinimapPinned = false;
 let isMinimapPageScrollEnabled = true;
@@ -145,7 +149,7 @@ function getToastCenterX() {
     }
 
     const hasMinimapPinned = document.body.classList.contains('minimap-pinned');
-    const rightOffset = hasMinimapPinned ? 100 : 0;
+    const rightOffset = hasMinimapPinned ? minimapSize : 0;
     return (window.innerWidth - rightOffset) / 2;
 }
 

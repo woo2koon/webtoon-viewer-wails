@@ -104,6 +104,39 @@ function updateMinimapUI(enabled) {
     }
 }
 
+function snapMinimapToVerticalRange(focusTop, focusBottom) {
+    if (!isMinimapPageScrollEnabled) return;
+    const sidebar = document.getElementById('nav-sidebar');
+    if (!sidebar) return;
+
+    const viewTop = sidebar.scrollTop;
+    const viewH = sidebar.clientHeight;
+    if (viewH <= 0) return;
+    const viewBottom = viewTop + viewH;
+    const pad = 12;
+
+    const focusH = focusBottom - focusTop;
+    if (focusH >= viewH - pad * 2) {
+        const targetTop = Math.max(0, (focusTop + focusBottom - viewH) / 2);
+        if (Math.abs(sidebar.scrollTop - targetTop) > 4) {
+            sidebar.scrollTo({ top: targetTop, behavior: 'auto' });
+        }
+        return;
+    }
+
+    if (focusBottom > viewBottom) {
+        sidebar.scrollTo({
+            top: Math.max(0, focusTop - pad),
+            behavior: 'auto'
+        });
+    } else if (focusTop < viewTop) {
+        sidebar.scrollTo({
+            top: Math.max(0, focusBottom - viewH + pad),
+            behavior: 'auto'
+        });
+    }
+}
+
 function snapMinimapToActiveThumb(thumb) {
     if (!thumb || !isMinimapPageScrollEnabled) return;
     const sidebar = document.getElementById('nav-sidebar');
@@ -131,20 +164,7 @@ function snapMinimapToActiveThumb(thumb) {
 
     const thumbTop = thumb.offsetTop;
     const thumbBottom = thumbTop + thumb.offsetHeight;
-    const viewTop = sidebar.scrollTop;
-    const viewBottom = viewTop + sidebar.clientHeight;
-
-    if (thumbBottom > viewBottom) {
-        sidebar.scrollTo({
-            top: Math.max(0, thumbTop - 10),
-            behavior: 'auto'
-        });
-    } else if (thumbTop < viewTop) {
-        sidebar.scrollTo({
-            top: Math.max(0, thumbBottom - sidebar.clientHeight + 10),
-            behavior: 'auto'
-        });
-    }
+    snapMinimapToVerticalRange(thumbTop, thumbBottom);
 }
 
 function updateMinimapViewportIndicator() {
@@ -298,13 +318,13 @@ function updateMinimapViewportIndicator() {
                 thumbs.forEach(t => t.classList.remove('active'));
                 thumb.classList.add('active');
                 currentActiveThumb = thumb;
-                if (isMinimapPageScrollEnabled && !isHoveringSidebar) {
-                    snapMinimapToActiveThumb(thumb);
-                }
             }
         }
     });
     updatePageIndicator(activeSliceIdx + 1);
+
+    let focusTop = Infinity;
+    let focusBottom = -Infinity;
 
     for (let i = 0; i < pageOffsets.length; i++) {
         const page = pageOffsets[i];
@@ -330,9 +350,18 @@ function updateMinimapViewportIndicator() {
             overlay.style.top = `${topPercent}%`;
             overlay.style.height = `${heightPercent}%`;
             overlay.style.opacity = '1';
+
+            const ovTop = thumb.offsetTop + (thumb.offsetHeight * visibleTopPercent);
+            const ovBottom = thumb.offsetTop + (thumb.offsetHeight * visibleBottomPercent);
+            if (ovTop < focusTop) focusTop = ovTop;
+            if (ovBottom > focusBottom) focusBottom = ovBottom;
         } else {
             overlay.style.opacity = '0';
         }
+    }
+
+    if (isMinimapPageScrollEnabled && !isHoveringSidebar && focusTop < Infinity && focusBottom > -Infinity) {
+        snapMinimapToVerticalRange(focusTop, focusBottom);
     }
 }
 
@@ -351,7 +380,7 @@ window.addEventListener('resize', queueMinimapUpdate, { passive: true });
 
 window.addEventListener('scroll', () => {
     saveScrollHistory();
-    if (!isHoveringSidebar && currentActiveThumb) {
+    if (!isMinimapEnabled && !isHoveringSidebar && currentActiveThumb) {
         snapMinimapToActiveThumb(currentActiveThumb);
     }
 }, { passive: true });
@@ -364,10 +393,19 @@ if (container) {
         if ((isHorizontalMode || isTwoPageMode) && !isCompareMode) {
             queueMinimapUpdate();
         }
-        if (!isHoveringSidebar && currentActiveThumb) {
+        if (!isMinimapEnabled && !isHoveringSidebar && currentActiveThumb) {
             snapMinimapToActiveThumb(currentActiveThumb);
         }
     }, { passive: true });
+}
+
+if (navSidebar) {
+    navSidebar.addEventListener('mouseenter', () => {
+        isHoveringSidebar = true;
+    });
+    navSidebar.addEventListener('mouseleave', () => {
+        isHoveringSidebar = false;
+    });
 }
 
 const observer = new IntersectionObserver((entries) => {
@@ -394,3 +432,114 @@ function setupScrollObserver() {
     observer.disconnect();
     container.querySelectorAll('.webtoon-page').forEach(page => observer.observe(page));
 }
+
+// ============================================================
+//  미니맵 경계선 드래그 리사이즈 (우측 너비 / 하단 높이 공용)
+// ============================================================
+function applyMinimapSize(size, persist = false) {
+    const parsed = Math.round(Number(size) || MINIMAP_DEFAULT_SIZE);
+    const clamped = Math.max(MINIMAP_MIN_SIZE, Math.min(MINIMAP_MAX_SIZE, parsed));
+    minimapSize = clamped;
+    document.documentElement.style.setProperty('--minimap-size', `${clamped}px`);
+    if (typeof syncSettingsScrollHeight === 'function' && settingsPanel && settingsPanel.classList.contains('show')) {
+        syncSettingsScrollHeight();
+    }
+    if (persist) {
+        const api = getViewerAPI();
+        if (api) api.saveSettings({ app: { minimapSize: clamped } });
+    }
+}
+
+(function initMinimapResizer() {
+    const sidebar = document.getElementById('nav-sidebar');
+    if (!sidebar) return;
+
+    const EDGE_THRESHOLD = 8;
+    let isResizing = false;
+    let resizingBottom = false;
+    let savedResizeAnchor = null;
+
+    function isOnResizeEdge(e) {
+        if (!isMinimapEnabled || !document.body.classList.contains('has-images')) return false;
+        const rect = sidebar.getBoundingClientRect();
+        if (isBottomMinimapMode()) {
+            return rect.top < window.innerHeight && Math.abs(e.clientY - rect.top) <= EDGE_THRESHOLD &&
+                e.clientX >= rect.left && e.clientX <= rect.right;
+        }
+        return rect.left < window.innerWidth && Math.abs(e.clientX - rect.left) <= EDGE_THRESHOLD &&
+            e.clientY >= rect.top && e.clientY <= rect.bottom;
+    }
+
+    sidebar.addEventListener('mousemove', (e) => {
+        if (isResizing) return;
+        sidebar.classList.toggle('resizer-hover', isOnResizeEdge(e));
+    });
+
+    sidebar.addEventListener('mouseleave', () => {
+        if (!isResizing) {
+            sidebar.classList.remove('resizer-hover');
+        }
+    });
+
+    sidebar.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || !isOnResizeEdge(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        isResizing = true;
+        resizingBottom = isBottomMinimapMode();
+        savedResizeAnchor = isMinimapPinned ? getGlobalScrollAnchor() : null;
+
+        body.classList.add('no-transition', 'minimap-resizing');
+        body.classList.toggle('minimap-resizing-bottom', resizingBottom);
+        sidebar.classList.add('resizer-hover');
+    });
+
+    sidebar.addEventListener('dblclick', (e) => {
+        if (!isOnResizeEdge(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const anchor = isMinimapPinned ? getGlobalScrollAnchor() : null;
+        body.classList.add('no-transition');
+        applyMinimapSize(MINIMAP_DEFAULT_SIZE, true);
+        body.offsetHeight;
+        if (anchor) restoreGlobalScrollAnchor(anchor);
+        setTimeout(() => {
+            body.classList.remove('no-transition');
+            updateMinimapViewportIndicator();
+        }, 50);
+        showToast(`미니맵 크기가 기본값(${MINIMAP_DEFAULT_SIZE}px)으로 초기화되었습니다.`, 'check');
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (!isResizing) return;
+        const rawSize = resizingBottom
+            ? (window.innerHeight - e.clientY)
+            : (window.innerWidth - e.clientX);
+        applyMinimapSize(rawSize, false);
+        if (savedResizeAnchor) {
+            restoreGlobalScrollAnchor(savedResizeAnchor);
+        }
+        queueMinimapUpdate();
+    });
+
+    function finishResize() {
+        if (!isResizing) return;
+        isResizing = false;
+        sidebar.classList.remove('resizer-hover');
+        body.classList.remove('minimap-resizing', 'minimap-resizing-bottom');
+        applyMinimapSize(minimapSize, true);
+        body.offsetHeight;
+        if (savedResizeAnchor) {
+            restoreGlobalScrollAnchor(savedResizeAnchor);
+            savedResizeAnchor = null;
+        }
+        setTimeout(() => {
+            body.classList.remove('no-transition');
+            updateMinimapViewportIndicator();
+        }, 50);
+    }
+
+    window.addEventListener('mouseup', finishResize);
+    window.addEventListener('blur', finishResize);
+})();

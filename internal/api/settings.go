@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-const AppVersion = "3.3.36"
+const AppVersion = "3.3.37"
 
 var (
 	settingsMu          sync.Mutex
@@ -58,6 +58,7 @@ func defaultSettings() map[string]any {
 			"stepScroll":               true,
 			"stepAmount":               100,
 			"minimapEnabled":           true,
+			"minimapSize":              100,
 			"captureDir":               "",
 			"captureLoupeEnabled":      true,
 			"captureClipboard":         true,
