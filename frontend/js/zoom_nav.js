@@ -756,7 +756,7 @@ function stepHorizontalPage(dir) {
         }
         return;
     }
-    container.scrollBy({ left: dir * container.clientWidth, behavior: 'smooth' });
+    container.scrollBy({ left: dir * container.clientWidth, behavior: 'instant' });
 }
 
 // ============================================================
