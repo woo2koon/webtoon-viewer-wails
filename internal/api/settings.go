@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-const AppVersion = "3.3.40"
+const AppVersion = "3.3.41"
 
 var (
 	settingsMu          sync.Mutex
@@ -158,17 +158,41 @@ func writeSettingsFileLocked(path string, settings map[string]any) error {
 	return os.WriteFile(path, encoded, 0o644)
 }
 
-// SyncWindowSettings persists window geometry while filtering minimized/off-screen coordinates.
-func SyncWindowSettings(width, height, x, y int) {
-	if x <= -32000 || y <= -32000 || width < 200 || height < 200 {
-		return
-	}
+// SyncWindowSettings persists window geometry and maximized state while filtering minimized/off-screen coordinates.
+func SyncWindowSettings(width, height, x, y int, maximized bool) {
 	settings := LoadAllSettings()
-	settings["window"] = map[string]any{
-		"width":  width,
-		"height": height,
-		"x":      x,
-		"y":      y,
+	if maximized {
+		winCfg, ok := settings["window"].(map[string]any)
+		if !ok || winCfg == nil {
+			winCfg = map[string]any{}
+		}
+		if x > -32000 && y > -32000 && width >= 200 && height >= 200 {
+			if _, hasW := winCfg["width"]; !hasW {
+				winCfg["width"] = width
+			}
+			if _, hasH := winCfg["height"]; !hasH {
+				winCfg["height"] = height
+			}
+			if _, hasX := winCfg["x"]; !hasX {
+				winCfg["x"] = x
+			}
+			if _, hasY := winCfg["y"]; !hasY {
+				winCfg["y"] = y
+			}
+		}
+		winCfg["maximized"] = true
+		settings["window"] = winCfg
+	} else {
+		if x <= -32000 || y <= -32000 || width < 200 || height < 200 {
+			return
+		}
+		settings["window"] = map[string]any{
+			"width":     width,
+			"height":    height,
+			"x":         x,
+			"y":         y,
+			"maximized": false,
+		}
 	}
 	if err := SaveAllSettings(settings); err != nil {
 		fmt.Printf("창 설정 동기화 실패: %v\n", err)

@@ -74,13 +74,21 @@ func TestSettingsLifecycleAndSync(t *testing.T) {
 	}
 
 	// Minimized coordinates (-32000) and tiny dimensions must be ignored
-	SyncWindowSettings(800, 900, -32000, -32000)
-	SyncWindowSettings(100, 100, 10, 10)
+	SyncWindowSettings(800, 900, -32000, -32000, false)
+	SyncWindowSettings(100, 100, 10, 10, false)
 
 	reloaded := LoadAllSettings()
 	winCfg := reloaded["window"].(map[string]any)
 	if toInt(winCfg["width"], 0) != 800 || toInt(winCfg["x"], 0) != 100 {
 		t.Fatalf("window settings overwritten unexpectedly: %#v", winCfg)
+	}
+
+	// Maximized state preserves previous normal bounds while setting maximized=true
+	SyncWindowSettings(1920, 1080, 0, 0, true)
+	reloadedMax := LoadAllSettings()
+	winCfgMax := reloadedMax["window"].(map[string]any)
+	if winCfgMax["maximized"] != true || toInt(winCfgMax["width"], 0) != 800 || toInt(winCfgMax["x"], 0) != 100 {
+		t.Fatalf("maximized window settings unexpected: %#v", winCfgMax)
 	}
 
 	merged := DeepMerge(reloaded, map[string]any{

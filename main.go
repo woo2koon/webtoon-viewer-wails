@@ -28,12 +28,16 @@ func main() {
 	settings := api.LoadAllSettings()
 	width := 690
 	height := 1200
+	windowStartState := options.Normal
 	if winCfg, ok := settings["window"].(map[string]any); ok {
 		if w := toIntValue(winCfg["width"], 690); w >= 200 {
 			width = w
 		}
 		if h := toIntValue(winCfg["height"], 1200); h >= 200 {
 			height = h
+		}
+		if maximized, ok := winCfg["maximized"].(bool); ok && maximized {
+			windowStartState = options.Maximised
 		}
 	}
 
@@ -42,10 +46,11 @@ func main() {
 	})
 
 	err := wails.Run(&options.App{
-		Title:  "Webtoon Viewer Pro",
-		Width:  width,
-		Height: height,
-		Menu:   appMenu,
+		Title:            "Webtoon Viewer Pro",
+		Width:            width,
+		Height:           height,
+		WindowStartState: windowStartState,
+		Menu:             appMenu,
 		AssetServer: &assetserver.Options{
 			Assets:  assets,
 			Handler: app.MediaHandler(),

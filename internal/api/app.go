@@ -103,17 +103,20 @@ func (a *App) Startup(ctx context.Context) {
 
 	settings := LoadAllSettings()
 	if winCfg, ok := settings["window"].(map[string]any); ok {
-		if runtime.GOOS == "darwin" {
-			w, hasW := toIntPtr(winCfg["width"])
-			h, hasH := toIntPtr(winCfg["height"])
-			if hasW && hasH && w >= 200 && h >= 200 {
-				wailsruntime.WindowSetSize(ctx, w, h)
+		maximized, _ := winCfg["maximized"].(bool)
+		if !maximized {
+			if runtime.GOOS == "darwin" {
+				w, hasW := toIntPtr(winCfg["width"])
+				h, hasH := toIntPtr(winCfg["height"])
+				if hasW && hasH && w >= 200 && h >= 200 {
+					wailsruntime.WindowSetSize(ctx, w, h)
+				}
 			}
-		}
-		x, hasX := toIntPtr(winCfg["x"])
-		y, hasY := toIntPtr(winCfg["y"])
-		if hasX && hasY && x > -1000 && y > -1000 {
-			wailsruntime.WindowSetPosition(ctx, x, y)
+			x, hasX := toIntPtr(winCfg["x"])
+			y, hasY := toIntPtr(winCfg["y"])
+			if hasX && hasY && x > -1000 && y > -1000 {
+				wailsruntime.WindowSetPosition(ctx, x, y)
+			}
 		}
 	}
 
@@ -139,14 +142,15 @@ func (a *App) MediaHandler() http.Handler {
 	return MediaHandler()
 }
 
-// SaveCurrentWindowState saves the current window size and position to settings.json.
+// SaveCurrentWindowState saves the current window size, position, and maximized state to settings.json.
 func (a *App) SaveCurrentWindowState() {
 	if a.ctx == nil {
 		return
 	}
+	maximized := wailsruntime.WindowIsMaximised(a.ctx)
 	w, h := wailsruntime.WindowGetSize(a.ctx)
 	x, y := wailsruntime.WindowGetPosition(a.ctx)
-	SyncWindowSettings(w, h, x, y)
+	SyncWindowSettings(w, h, x, y, maximized)
 }
 
 // SyncWindowState is callable from JS to persist window bounds after resize/move.
