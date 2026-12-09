@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-const AppVersion = "3.3.42"
+const AppVersion = "3.3.44"
 
 var (
 	settingsMu          sync.Mutex
@@ -68,6 +68,8 @@ func defaultSettings() map[string]any {
 			"twoPageRtl":               false,
 			"twoPageCover":             true,
 			"seamlessStitchingEnabled": true,
+			"resetZoomOnPageChange":    false,
+			"keyScrollPercent":         50,
 		},
 		"resume":  map[string]any{},
 		"history": []any{},

@@ -498,6 +498,38 @@ function resetZoomToDefault() {
     showZoomHud(100, isOriginal ? '원본 크기' : '화면 크기');
 }
 
+function resetZoomForHorizontalPageChange() {
+    if (!isResetZoomOnPageChange) return;
+    if (!(isHorizontalMode || isTwoPageMode) || isCompareMode) return;
+    if (!body.classList.contains('has-images')) return;
+
+    const zoomed = isZoomedState();
+    const isOriginal = body.classList.contains('view-mode-original');
+
+    if (zoomed) {
+        if (isOriginal) {
+            currentOriginalZoomPercent = 100;
+            body.classList.remove('zoom-original-scaled');
+            document.querySelectorAll('.viewer-image').forEach(applyOriginalZoomToImage);
+        } else {
+            body.classList.remove('zoom-free');
+            currentFitZoomPercent = 100;
+            syncFitZoomState(100);
+            const widthVal = document.getElementById('width-value');
+            if (widthVal) widthVal.textContent = '100%';
+            const widthSlider = document.getElementById('width-slider');
+            if (widthSlider) widthSlider.value = '100';
+        }
+    }
+
+    document.querySelectorAll('#viewer-container .webtoon-page').forEach(page => {
+        if (page.scrollTop) page.scrollTop = 0;
+        if (page.scrollLeft) page.scrollLeft = 0;
+    });
+    resetTwoPagePan();
+    updateMinimapViewportIndicator();
+}
+
 function isZoomedState() {
     if (body.classList.contains('view-mode-original')) {
         return currentOriginalZoomPercent !== 100;
@@ -509,7 +541,7 @@ window.addEventListener('dblclick', (e) => {
     if (!body.classList.contains('has-images')) return;
     if (!isZoomedState()) return;
     if (isSelecting || isPolyActive) return;
-    if (e.target && e.target.closest && e.target.closest('#settings-panel, #menu-btn, #nav-sidebar, #context-menu, #info-modal, #update-modal-backdrop, #resume-modal, #launch-choice-modal, .poly-handle, button, input, select, a')) {
+    if (e.target && e.target.closest && e.target.closest('#settings-panel, #detail-settings-panel, #menu-btn, #nav-sidebar, #context-menu, #info-modal, #update-modal-backdrop, #resume-modal, #launch-choice-modal, .poly-handle, button, input, select, a')) {
         return;
     }
     e.preventDefault();
@@ -746,7 +778,7 @@ function scrollToPageIndex(pageIdx) {
 
 let _lastEdgeToastAt = 0;
 function stepHorizontalPage(dir) {
-    if (!container) return;
+    if (!container || container.clientWidth <= 0) return;
     const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth);
     if (dir > 0 && container.scrollLeft >= maxScrollLeft - 2) {
         const now = Date.now();
@@ -756,7 +788,14 @@ function stepHorizontalPage(dir) {
         }
         return;
     }
-    container.scrollBy({ left: dir * container.clientWidth, behavior: 'instant' });
+    if (dir < 0 && container.scrollLeft <= 2) {
+        return;
+    }
+    const curSlot = Math.round(container.scrollLeft / container.clientWidth);
+    const maxSlot = Math.max(0, Math.round(maxScrollLeft / container.clientWidth));
+    const targetSlot = Math.max(0, Math.min(maxSlot, curSlot + dir));
+    resetZoomForHorizontalPageChange();
+    container.scrollTo({ left: targetSlot * container.clientWidth, behavior: 'instant' });
 }
 
 // ============================================================
@@ -794,7 +833,7 @@ window.addEventListener('mousedown', (e) => {
     if (e.button !== 1) return;
     if (!body.classList.contains('has-images')) return;
     if (isSelecting || isPolyActive) return;
-    if (e.target && e.target.closest && e.target.closest('#settings-panel, #nav-sidebar, #context-menu, #info-modal, #update-modal-backdrop, #resume-modal')) {
+    if (e.target && e.target.closest && e.target.closest('#settings-panel, #detail-settings-panel, #nav-sidebar, #context-menu, #info-modal, #update-modal-backdrop, #resume-modal')) {
         return;
     }
 
@@ -1101,6 +1140,19 @@ window.addEventListener('wheel', (e) => {
         }
     }
 
+    const detailPanel = document.getElementById('detail-settings-panel');
+    if (detailPanel && detailPanel.classList.contains('open')) {
+        const dRect = detailPanel.getBoundingClientRect();
+        if (
+            e.clientX >= dRect.left &&
+            e.clientX <= dRect.right &&
+            e.clientY >= dRect.top &&
+            e.clientY <= dRect.bottom
+        ) {
+            return;
+        }
+    }
+
     if (settingsPanel && settingsPanel.classList.contains('show')) {
         const panelRect = settingsPanel.getBoundingClientRect();
         if (
@@ -1191,19 +1243,28 @@ window.onkeydown = (e) => {
     }
 
     if ((isHorizontalMode || isTwoPageMode) && !isCompareMode && body.classList.contains('has-images') && !isSelecting && !isPolyActive && container) {
-        if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
-            e.preventDefault();
-            stepHorizontalPage(1);
-            return;
-        }
-        if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-            e.preventDefault();
-            stepHorizontalPage(-1);
-            return;
-        }
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            return;
+        const activeTarget = document.activeElement;
+        const inTextField = activeTarget && (
+            activeTarget.tagName === 'TEXTAREA' ||
+            activeTarget.isContentEditable ||
+            (activeTarget.tagName === 'INPUT' && activeTarget.type !== 'range' && activeTarget.type !== 'checkbox')
+        );
+        const hasOpenModal = document.querySelector('#info-modal-backdrop.show, #update-modal-backdrop.show, #resume-modal[style*="flex"], #launch-choice-modal[style*="flex"]');
+        if (!inTextField && !hasOpenModal) {
+            if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
+                e.preventDefault();
+                stepHorizontalPage(1);
+                return;
+            }
+            if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) {
+                e.preventDefault();
+                stepHorizontalPage(-1);
+                return;
+            }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                return;
+            }
         }
     }
 
@@ -1239,9 +1300,51 @@ window.onkeydown = (e) => {
     }
 
     const activeEl = document.activeElement;
-    if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
+    const isTextInput = activeEl && (
+        activeEl.tagName === 'TEXTAREA' ||
+        activeEl.isContentEditable ||
+        (activeEl.tagName === 'INPUT' && activeEl.type !== 'range' && activeEl.type !== 'checkbox')
+    );
+    if (isTextInput) {
         if (originalOnKeyDown) originalOnKeyDown(e);
         return;
+    }
+
+    // 세로 보기 / 비교 보기 키보드 스크롤 이동량 적용
+    if (
+        (!((isHorizontalMode || isTwoPageMode) && !isCompareMode)) &&
+        body.classList.contains('has-images') &&
+        !isSelecting &&
+        !isPolyActive &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey
+    ) {
+        const hasOpenModal = document.querySelector('#info-modal-backdrop.show, #update-modal-backdrop.show, #resume-modal[style*="flex"], #launch-choice-modal[style*="flex"]');
+        if (!hasOpenModal) {
+            let vDir = 0;
+            if (e.key === 'ArrowDown' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
+                vDir = 1;
+            } else if (e.key === 'ArrowUp' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) {
+                vDir = -1;
+            }
+            if (vDir !== 0) {
+                e.preventDefault();
+                scrollVelocityY = 0;
+                const ratio = Math.max(10, Math.min(100, keyScrollPercent || 50)) / 100;
+                if (isCompareMode) {
+                    const pane = lastActiveComparePane || container;
+                    if (pane) {
+                        const dist = Math.round(pane.clientHeight * ratio);
+                        pane.scrollTop += vDir * dist;
+                    }
+                } else {
+                    const dist = Math.round(window.innerHeight * ratio);
+                    window.scrollBy({ top: vDir * dist, behavior: 'instant' });
+                }
+                return;
+            }
+        }
     }
 
     if (originalOnKeyDown) originalOnKeyDown(e);

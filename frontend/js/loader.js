@@ -117,9 +117,17 @@ function bindThumbItemClick(thumbItem, wrapper, img, index) {
             container.scrollTo({ top: targetScrollY, behavior: 'auto' });
         } else if (isTwoPageMode) {
             const sIdx = parseInt(wrapper.dataset.spreadIndex || '0', 10) || 0;
+            const curSlot = container.clientWidth > 0 ? Math.round(container.scrollLeft / container.clientWidth) : -1;
+            if (sIdx !== curSlot && typeof resetZoomForHorizontalPageChange === 'function') {
+                resetZoomForHorizontalPageChange();
+            }
             container.scrollTo({ left: sIdx * container.clientWidth, behavior: 'auto' });
             if (typeof setHorizAnchorIdx === 'function') setHorizAnchorIdx(sIdx);
         } else if (isHorizontalMode) {
+            const curSlot = container.clientWidth > 0 ? Math.round(container.scrollLeft / container.clientWidth) : -1;
+            if (index !== curSlot && typeof resetZoomForHorizontalPageChange === 'function') {
+                resetZoomForHorizontalPageChange();
+            }
             container.scrollTo({ left: index * container.clientWidth, behavior: 'auto' });
             if (typeof setHorizAnchorIdx === 'function') setHorizAnchorIdx(index);
         } else {

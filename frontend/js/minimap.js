@@ -19,9 +19,6 @@ function updateMinimapUI(enabled) {
     if (scrollRow) {
         scrollRow.style.setProperty('display', enabled ? 'flex' : 'none', 'important');
     }
-    if (useRow) {
-        useRow.style.setProperty('border-bottom', 'none', 'important');
-    }
 
     const hasImages = document.body.classList.contains('has-images');
 

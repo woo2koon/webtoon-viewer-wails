@@ -71,13 +71,28 @@ async function loadSettings() {
         if (stepSliderContainer) stepSliderContainer.style.display = isStepScrollEnabled ? 'block' : 'none';
     }
 
-    // 7. 스텝 거리
+    // 7. 스텝 거리 & 키보드 스크롤 이동량
     stepAmount = parseInt(app.stepAmount || '100');
     const stepSliderEl = document.getElementById('step-slider');
     if (stepSliderEl) {
         stepSliderEl.value = stepAmount;
         const stepVal = document.getElementById('step-value');
         if (stepVal) stepVal.textContent = `${stepAmount}px`;
+    }
+
+    keyScrollPercent = Math.max(10, Math.min(100, parseInt(app.keyScrollPercent || '50', 10) || 50));
+    const keyScrollSliderEl = document.getElementById('key-scroll-slider');
+    if (keyScrollSliderEl) {
+        keyScrollSliderEl.value = keyScrollPercent;
+        const keyScrollVal = document.getElementById('key-scroll-value');
+        if (keyScrollVal) keyScrollVal.textContent = `${keyScrollPercent}%`;
+    }
+
+    // 7-2. 페이지 이동 시 배율 초기화
+    isResetZoomOnPageChange = app.resetZoomOnPageChange === true;
+    const resetZoomToggleEl = document.getElementById('toggle-reset-zoom-page');
+    if (resetZoomToggleEl) {
+        resetZoomToggleEl.checked = isResetZoomOnPageChange;
     }
 
     // 8. 미니맵
@@ -110,6 +125,10 @@ async function loadSettings() {
     if (captureDirValue) {
         captureDirValue.textContent = captureDir || "기본 (사진/Webtoon capture)";
         captureDirValue.title = captureDir || "기본 사진 저장 폴더";
+    }
+    const resetBtnInit = document.getElementById('btn-reset-capture-dir');
+    if (resetBtnInit) {
+        resetBtnInit.style.display = captureDir ? 'inline-block' : 'none';
     }
 
     // 11. 캡처 정밀 돋보기(스코프) 설정
@@ -384,6 +403,9 @@ if (btnChangeCaptureDir) {
                     captureDirValue.textContent = result;
                     captureDirValue.title = result;
                 }
+                if (btnResetCaptureDir) {
+                    btnResetCaptureDir.style.display = 'inline-block';
+                }
             }
         }
     };
@@ -401,6 +423,7 @@ if (btnResetCaptureDir) {
                 captureDirValue.textContent = "기본 (사진/Webtoon capture)";
                 captureDirValue.title = "기본 사진 저장 폴더";
             }
+            btnResetCaptureDir.style.display = 'none';
             showToast("기본 저장 폴더로 초기화되었습니다.", "camera");
         }
     };
@@ -1126,6 +1149,89 @@ async function initialize() {
         console.error(e);
     }
 }
+
+// ============================================================
+//  논모달 세부 설정 사이드 패널 제어
+// ============================================================
+(function initDetailSettingsPanel() {
+    const panel = document.getElementById('detail-settings-panel');
+    const openBtn = document.getElementById('btn-open-detail-settings');
+    const closeBtn = document.getElementById('btn-close-detail-settings');
+    if (!panel) return;
+
+    const openPanel = () => {
+        panel.classList.add('open');
+        panel.setAttribute('aria-hidden', 'false');
+    };
+
+    const closePanel = () => {
+        panel.classList.remove('open');
+        panel.setAttribute('aria-hidden', 'true');
+    };
+
+    const togglePanel = () => {
+        if (panel.classList.contains('open')) {
+            closePanel();
+        } else {
+            openPanel();
+        }
+    };
+
+    if (openBtn) {
+        openBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openPanel();
+            const sp = document.getElementById('settings-panel');
+            if (sp) sp.classList.remove('show');
+        });
+    }
+
+    if (closeBtn) {
+        closeBtn.addEventListener('click', closePanel);
+    }
+
+    const tabBtns = panel.querySelectorAll('.detail-tab-btn');
+    const tabPanes = panel.querySelectorAll('.detail-tab-pane');
+    tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const target = btn.getAttribute('data-tab');
+            tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+            tabPanes.forEach(p => p.classList.toggle('active', p.getAttribute('data-tab-pane') === target));
+        });
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+            e.preventDefault();
+            togglePanel();
+        } else if (e.key === 'Escape' && panel.classList.contains('open')) {
+            closePanel();
+        }
+    });
+
+    // 페이지 이동 시 배율 초기화 토글
+    const resetZoomToggle = document.getElementById('toggle-reset-zoom-page');
+    if (resetZoomToggle) {
+        resetZoomToggle.addEventListener('change', (e) => {
+            isResetZoomOnPageChange = e.target.checked;
+            const api = getViewerAPI();
+            if (api) api.saveSettings({ app: { resetZoomOnPageChange: isResetZoomOnPageChange } });
+        });
+    }
+
+    // 세로 보기 키보드 스크롤 이동량 슬라이더
+    const keyScrollSlider = document.getElementById('key-scroll-slider');
+    if (keyScrollSlider) {
+        keyScrollSlider.addEventListener('input', (e) => {
+            const val = Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 50));
+            keyScrollPercent = val;
+            const label = document.getElementById('key-scroll-value');
+            if (label) label.textContent = `${val}%`;
+            const api = getViewerAPI();
+            if (api) api.saveSettings({ app: { keyScrollPercent: val } });
+        });
+    }
+})();
 
 if (window.viewerAPI) {
     initialize();

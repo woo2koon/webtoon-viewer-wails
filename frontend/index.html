@@ -41,7 +41,7 @@
                     <div class="info-app-text">
                         <h2 class="info-app-title">Webtoon Viewer Pro</h2>
                         <p class="info-app-subtitle">스마트 웹툰 & 이미지 뷰어</p>
-                        <p class="info-app-version">Version 3.3.42</p>
+                        <p class="info-app-version">Version 3.3.44</p>
                         <p id="info-app-tech" class="info-app-tech">Go + Wails + WebView2 / WebKit + Canvas</p>
                     </div>
                 </div>
@@ -338,121 +338,44 @@
             </div>
         </div>
 
-        <div class="accordion-section" id="accordion-view">
-            <div class="accordion-header toggle-row" id="accordion-view-header" style="user-select: none;">
-                <span class="toggle-text" style="font-weight: 500;">보기 방식</span>
-                <svg class="icon accordion-icon" style="width: 14px; height: 14px; transition: transform 0.3s; stroke: #aaa; transform: rotate(180deg);" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
-            <div class="accordion-content" id="accordion-view-content" style="display: block; padding-bottom: 8px; border-bottom: 1px solid var(--divider-color);">
-                <label class="toggle-row" id="horizontal-mode-row">
-                    <span class="toggle-text">가로 보기 모드</span>
-                    <input type="checkbox" id="toggle-horizontal" class="toggle-switch">
-                </label>
-                <label class="toggle-row" id="two-page-mode-row" style="display: none; padding-left: 12px;">
-                    <span class="toggle-text">두쪽 보기 (출판물)</span>
-                    <input type="checkbox" id="toggle-two-page" class="toggle-switch">
-                </label>
-                <div id="two-page-options" style="padding-left: 12px;">
-                    <div class="two-page-sub-row">
-                        <span>진행 방향</span>
-                        <div class="two-page-dir-group">
-                            <button type="button" class="two-page-pill-btn active" id="btn-two-page-ltr">좌→우</button>
-                            <button type="button" class="two-page-pill-btn" id="btn-two-page-rtl">우→좌</button>
-                        </div>
-                    </div>
-                    <label class="toggle-row" style="height: 32px; border-bottom: none !important;">
-                        <span class="toggle-text" style="font-size: 12px;">첫 페이지 단독 (표지)</span>
-                        <input type="checkbox" id="toggle-two-page-cover" class="toggle-switch" checked>
-                    </label>
+        <label class="toggle-row" id="horizontal-mode-row">
+            <span class="toggle-text">가로 보기 모드</span>
+            <input type="checkbox" id="toggle-horizontal" class="toggle-switch">
+        </label>
+        <label class="toggle-row" id="two-page-mode-row" style="display: none; padding-left: 12px;">
+            <span class="toggle-text">두쪽 보기 (출판물)</span>
+            <input type="checkbox" id="toggle-two-page" class="toggle-switch">
+        </label>
+        <div id="two-page-options" style="padding-left: 12px;">
+            <div class="two-page-sub-row">
+                <span>진행 방향</span>
+                <div class="two-page-dir-group">
+                    <button type="button" class="two-page-pill-btn active" id="btn-two-page-ltr">좌→우</button>
+                    <button type="button" class="two-page-pill-btn" id="btn-two-page-rtl">우→좌</button>
                 </div>
-                <label class="toggle-row">
-                    <span class="toggle-text">컷 간격 제거</span>
-                    <input type="checkbox" id="toggle-spacing" class="toggle-switch" checked>
-                </label>
-                <label class="toggle-row">
-                    <span class="toggle-text">이어서 보기 활성화</span>
-                    <input type="checkbox" id="toggle-resume" class="toggle-switch" checked>
-                </label>
-                <label class="toggle-row" style="border-bottom: none !important;">
-                    <span class="toggle-text">다크 모드</span>
-                    <input type="checkbox" id="toggle-dark" class="toggle-switch">
-                </label>
             </div>
+            <label class="toggle-row" style="height: 32px; border-bottom: none !important;">
+                <span class="toggle-text" style="font-size: 12px;">첫 페이지 단독 (표지)</span>
+                <input type="checkbox" id="toggle-two-page-cover" class="toggle-switch" checked>
+            </label>
         </div>
+        <label class="toggle-row">
+            <span class="toggle-text">컷 간격 제거</span>
+            <input type="checkbox" id="toggle-spacing" class="toggle-switch" checked>
+        </label>
+        <label class="toggle-row" id="minimap-use-row" style="border-bottom: 1px solid var(--divider-color) !important;">
+            <span class="toggle-text">미니맵 사용 (M)</span>
+            <input type="checkbox" id="toggle-minimap" class="toggle-switch" checked>
+        </label>
+        <label class="toggle-row" style="border-bottom: 1px solid var(--divider-color) !important;">
+            <span class="toggle-text">다크 모드</span>
+            <input type="checkbox" id="toggle-dark" class="toggle-switch">
+        </label>
 
-        <div class="accordion-section" id="accordion-capture">
-            <div class="accordion-header toggle-row" id="accordion-capture-header" style="user-select: none;">
-                <span class="toggle-text" style="font-weight: 500;">캡처 설정</span>
-                <svg class="icon accordion-icon" style="width: 14px; height: 14px; transition: transform 0.3s; stroke: #aaa;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
-            <div class="accordion-content" id="accordion-capture-content" style="display: none; padding-bottom: 8px; border-bottom: 1px solid var(--divider-color);">
-                <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0;">
-                    <span class="toggle-text">저장 포맷</span>
-                    <div class="custom-dropdown" id="dropdown-capture-format">
-                        <div class="dropdown-trigger">
-                            <span id="selected-format-label">PNG</span>
-                            <svg class="icon" style="width: 12px; height: 12px; transition: transform 0.2s;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-                        </div>
-                        <div class="dropdown-options">
-                            <div class="dropdown-option" data-value="png">PNG</div>
-                            <div class="dropdown-option" data-value="jpeg">JPG</div>
-                            <div class="dropdown-option" data-value="webp">WebP</div>
-                        </div>
-                    </div>
-                </div>
-                <div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 0 4px 0;">
-                    <div class="group-label" style="display: flex; justify-content: space-between; align-items: center; margin-top: 0;">
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <span class="toggle-text">저장 경로</span>
-                            <button id="btn-change-capture-dir" class="action-btn btn-secondary" style="width: auto; padding: 3px 8px; margin: 0; font-size: 11px; height: auto; border-radius: 4px;">변경</button>
-                        </div>
-                        <button id="btn-reset-capture-dir" class="action-btn" style="width: auto; padding: 3px 8px; margin: 0; font-size: 11px; height: auto; background: #dc3545; color: #fff; border: 1px solid #b02a37; border-radius: 4px; cursor: pointer;">초기화</button>
-                    </div>
-                    <div id="capture-dir-value" style="font-size: 11px; color: var(--dir-box-text); text-align: left; word-break: break-all; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 6px 8px; background: var(--dir-box-bg); border-radius: 4px; border: 1px solid var(--dir-box-border);" title="기본 사진 저장 폴더">기본 (사진/Webtoon capture)</div>
-                </div>
-                <label class="toggle-row" style="margin-top: 6px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); border-bottom: none;">
-                    <span class="toggle-text">정밀 돋보기(스코프) 사용</span>
-                    <input type="checkbox" id="toggle-capture-loupe" class="toggle-switch" checked>
-                </label>
-                <label class="toggle-row" style="margin-top: 2px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); border-bottom: none;">
-                    <span class="toggle-text">클립보드 자동 복사</span>
-                    <input type="checkbox" id="toggle-capture-clipboard" class="toggle-switch" checked>
-                </label>
-                <label class="toggle-row" style="margin-top: 2px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); border-bottom: none;">
-                    <span class="toggle-text">드래그 후 바로 캡처</span>
-                    <input type="checkbox" id="toggle-capture-instant" class="toggle-switch">
-                </label>
-            </div>
-        </div>
-
-        <div class="accordion-section" id="accordion-nav">
-            <div class="accordion-header toggle-row" id="accordion-nav-header" style="user-select: none;">
-                <span class="toggle-text" style="font-weight: 500;">스크롤 &amp; 미니맵</span>
-                <svg class="icon accordion-icon" style="width: 14px; height: 14px; transition: transform 0.3s; stroke: #aaa;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
-            <div class="accordion-content" id="accordion-nav-content" style="display: none; padding-bottom: 8px; border-bottom: 1px solid var(--divider-color);">
-                <label class="toggle-row">
-                    <span class="toggle-text">스크롤 가속 (Smooth)</span>
-                    <input type="checkbox" id="toggle-accel" class="toggle-switch">
-                </label>
-                <label class="toggle-row">
-                    <span class="toggle-text">빠른 스텝 스크롤 (Step)</span>
-                    <input type="checkbox" id="toggle-step-scroll" class="toggle-switch" checked>
-                </label>
-                <div id="step-slider-container" style="display: block; padding: 8px 0; border-bottom: 1px solid var(--divider-color);">
-                    <div class="group-label" style="margin-top:0; margin-bottom: 4px;"><span>스텝 거리</span><span id="step-value">100px</span></div>
-                    <input type="range" id="step-slider" min="50" max="500" value="100" step="50">
-                </div>
-                <label class="toggle-row" id="minimap-use-row" style="border-bottom: none !important;">
-                    <span class="toggle-text">미니맵 사용 (M)</span>
-                    <input type="checkbox" id="toggle-minimap" class="toggle-switch" checked>
-                </label>
-                <label class="toggle-row" id="minimap-scroll-row" style="border-bottom: none !important;">
-                    <span class="toggle-text">미니맵 스크롤 활성화</span>
-                    <input type="checkbox" id="toggle-minimap-page-scroll" class="toggle-switch" checked>
-                </label>
-            </div>
-        </div>
+        <button type="button" id="btn-open-detail-settings" class="action-btn btn-secondary" style="width: 100%; margin-top: 12px; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 13px;">
+            <span>세부 설정...</span>
+            <span style="font-size: 11px; opacity: 0.65;">Ctrl+,</span>
+        </button>
 
             <!-- 호환성 유지용 숨김 요소 (에러 방지용) -->
             <button id="btn-capture" style="display: none;"></button>
@@ -507,7 +430,103 @@
             </div>
         </div>
     </div>
-    
+
+    <!-- 논모달 세부 설정 사이드 패널 -->
+    <aside id="detail-settings-panel" aria-hidden="true">
+        <div class="detail-panel-header">
+            <span class="detail-panel-title">세부 설정</span>
+            <button type="button" id="btn-close-detail-settings" class="detail-panel-close" title="닫기 (ESC)">&times;</button>
+        </div>
+        <div class="detail-panel-tabs">
+            <button type="button" class="detail-tab-btn active" data-tab="general">일반</button>
+            <button type="button" class="detail-tab-btn" data-tab="scroll">스크롤</button>
+            <button type="button" class="detail-tab-btn" data-tab="capture">캡처</button>
+        </div>
+        <div class="detail-panel-body">
+            <div class="detail-tab-pane active" data-tab-pane="general">
+                <div class="detail-setting-block">
+                    <label class="toggle-row" style="border-bottom: none !important; height: 36px !important;">
+                        <span class="toggle-text">이어서 보기 활성화</span>
+                        <input type="checkbox" id="toggle-resume" class="toggle-switch" checked>
+                    </label>
+                    <p class="detail-setting-desc" style="margin: 2px 0 0 0;">열었던 파일이나 폴더의 마지막 감상 위치를 기억해 다음에 이어서 엽니다.</p>
+                </div>
+
+                <div class="detail-setting-block" style="border-bottom: none;">
+                    <label class="toggle-row" style="border-bottom: none !important; height: 36px !important;">
+                        <span class="toggle-text">페이지 이동 시 배율 초기화</span>
+                        <input type="checkbox" id="toggle-reset-zoom-page" class="toggle-switch">
+                    </label>
+                    <p class="detail-setting-desc" style="margin: 2px 0 0 0;">가로 보기·두쪽 보기에서 다음/이전 페이지로 넘어갈 때 확대·축소 배율을 기본(100%)으로 되돌립니다.</p>
+                </div>
+            </div>
+
+            <div class="detail-tab-pane" data-tab-pane="scroll">
+                <label class="toggle-row">
+                    <span class="toggle-text">스크롤 가속 (Smooth)</span>
+                    <input type="checkbox" id="toggle-accel" class="toggle-switch">
+                </label>
+                <label class="toggle-row">
+                    <span class="toggle-text">빠른 스텝 스크롤 (Step)</span>
+                    <input type="checkbox" id="toggle-step-scroll" class="toggle-switch" checked>
+                </label>
+                <div id="step-slider-container" style="display: block; padding: 10px 0; border-bottom: 1px solid var(--divider-color);">
+                    <div class="group-label" style="margin-top:0; margin-bottom: 6px;"><span>마우스 휠 스텝 거리</span><span id="step-value">100px</span></div>
+                    <input type="range" id="step-slider" min="50" max="500" value="100" step="50">
+                    <p class="detail-setting-desc" style="margin-top: 6px; margin-bottom: 0;">패널을 열어둔 채 뒤의 이미지를 스크롤하여 바로 체감할 수 있습니다.</p>
+                </div>
+                <div id="key-scroll-slider-container" style="padding: 10px 0; border-bottom: 1px solid var(--divider-color);">
+                    <div class="group-label" style="margin-top:0; margin-bottom: 6px;"><span>키보드 스크롤 이동량</span><span id="key-scroll-value">50%</span></div>
+                    <input type="range" id="key-scroll-slider" min="10" max="100" value="50" step="10">
+                    <p class="detail-setting-desc" style="margin-top: 6px; margin-bottom: 0;">세로 보기에서 방향키(↑/↓)·Space·PageUp/Down 입력 시 한 번에 이동할 화면 높이 비율입니다.</p>
+                </div>
+                <label class="toggle-row" id="minimap-scroll-row" style="border-bottom: none !important;">
+                    <span class="toggle-text">미니맵 스크롤 활성화</span>
+                    <input type="checkbox" id="toggle-minimap-page-scroll" class="toggle-switch" checked>
+                </label>
+            </div>
+
+            <div class="detail-tab-pane" data-tab-pane="capture">
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0;">
+                    <span class="toggle-text">저장 포맷</span>
+                    <div class="custom-dropdown" id="dropdown-capture-format">
+                        <div class="dropdown-trigger">
+                            <span id="selected-format-label">PNG</span>
+                            <svg class="icon" style="width: 12px; height: 12px; transition: transform 0.2s;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                        </div>
+                        <div class="dropdown-options">
+                            <div class="dropdown-option" data-value="png">PNG</div>
+                            <div class="dropdown-option" data-value="jpeg">JPG</div>
+                            <div class="dropdown-option" data-value="webp">WebP</div>
+                        </div>
+                    </div>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 0 10px 0; border-bottom: 1px solid var(--divider-color);">
+                    <div class="group-label" style="display: flex; justify-content: space-between; align-items: center; margin-top: 0;">
+                        <span class="toggle-text">저장 경로</span>
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                            <button id="btn-change-capture-dir" class="action-btn btn-secondary" style="width: auto; padding: 5px 12px; margin: 0; font-size: 12px; height: auto; border-radius: 4px;">변경</button>
+                            <button id="btn-reset-capture-dir" class="action-btn" style="display: none; width: auto; padding: 5px 12px; margin: 0; font-size: 12px; height: auto; background: #dc3545; color: #fff; border: 1px solid #b02a37; border-radius: 4px; cursor: pointer;">초기화</button>
+                        </div>
+                    </div>
+                    <div id="capture-dir-value" style="font-size: 11px; color: var(--dir-box-text); text-align: left; word-break: break-all; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 6px 8px; background: var(--dir-box-bg); border-radius: 4px; border: 1px solid var(--dir-box-border);" title="기본 사진 저장 폴더">기본 (사진/Webtoon capture)</div>
+                </div>
+                <label class="toggle-row">
+                    <span class="toggle-text">정밀 돋보기(스코프) 사용</span>
+                    <input type="checkbox" id="toggle-capture-loupe" class="toggle-switch" checked>
+                </label>
+                <label class="toggle-row">
+                    <span class="toggle-text">클립보드 자동 복사</span>
+                    <input type="checkbox" id="toggle-capture-clipboard" class="toggle-switch" checked>
+                </label>
+                <label class="toggle-row" style="border-bottom: none !important;">
+                    <span class="toggle-text">드래그 후 바로 캡처</span>
+                    <input type="checkbox" id="toggle-capture-instant" class="toggle-switch">
+                </label>
+            </div>
+        </div>
+    </aside>
+
     <script src="wails_bridge.js"></script>
     <script src="js/state.js"></script>
     <script src="js/minimap.js"></script>

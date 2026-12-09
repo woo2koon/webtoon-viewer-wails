@@ -94,6 +94,7 @@ let scrollVelocityX = 0;
 let isAccelEnabled = false;
 let isStepScrollEnabled = true;
 let stepAmount = 100;
+let keyScrollPercent = 50;
 const friction = 0.80;
 const accelFactor = 0.7;
 
@@ -103,6 +104,7 @@ let isHorizontalMode = false;
 let isTwoPageMode = false;
 let isTwoPageRtl = false;
 let isTwoPageCover = true;
+let isResetZoomOnPageChange = false;
 let _horizontalWheelLockUntil = 0;
 
 // 줌 & 핸드 패닝 상태
